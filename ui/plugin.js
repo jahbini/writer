@@ -87,8 +87,89 @@
       const data = await resp.json();
       if (!data.ok) throw new Error(data.error || 'certificate fetch failed');
       statusEl.textContent = `pipe=${data.pipe} · state=${data.state} · stage=${data.stage}`;
+      if (data.evidence_kind === 'sat') {
+        // SAT-stage grade — the SAT ladder succeeded; show its verdicts + the
+        // judged story and let the human promote (pass → graduated), hold, or reject.
+        const ev   = data.sat_evidence || {};
+        const elem = ev.elementary_verdict || {};
+        const sv   = ev.story_verdict || {};
+        const prev = data.current_certificate;
+        const prevBlock = prev ? `<details style="margin-bottom:8px;"><summary style="cursor:pointer;color:#888;">previously submitted certificate (awaiting puppeteer scan)</summary><div class="mono" style="font-size:0.8em;background:#f8f8f8;padding:6px;border-left:3px solid #ccc;white-space:pre-wrap;">${escapeHtml(JSON.stringify(prev.grade || {}, null, 2))}</div></details>` : '';
+        const passLine = elem.pass ? `<span style="color:#2a7;font-weight:bold;">PASS</span>` : `<span style="color:#c33;font-weight:bold;">FAIL</span>`;
+        const svBlock = (sv && Object.keys(sv).length)
+          ? `<div style="margin-bottom:6px;"><b>Story verdict:</b><pre style="font-size:0.8em;background:#f8f8f8;color:#000;padding:6px;max-height:160px;overflow:auto;">${escapeHtml(JSON.stringify(sv, null, 2))}</pre></div>`
+          : '';
+        const storyBlock = ev.story_text
+          ? `<div style="margin-bottom:8px;"><b>SAT story:</b><pre style="font-size:0.85em;background:#f8f8f8;color:#000;padding:6px;max-height:220px;overflow:auto;">${escapeHtml(ev.story_text)}</pre></div>`
+          : '';
+        const condBlock = (ev.condition_files || []).length
+          ? `<div class="hint" style="font-size:0.8em;margin-bottom:6px;">condition verdicts: ${ev.condition_files.map(f => `<code>${escapeHtml(f)}</code>`).join(' ')}</div>`
+          : '';
+        body.innerHTML = `
+          ${prevBlock}
+          <div class="hint" style="margin-bottom:6px;">SAT ladder result — grade to promote (pass → graduated), hold, or reject.</div>
+          <div style="margin-bottom:6px;">
+            <b>Elementary verdict:</b> ${passLine} · bucket=<code>${escapeHtml(String(elem.bucket || '?'))}</code>
+            <div class="hint" style="font-size:0.85em;">
+              facts ${elem.facts?.judge_pass ?? '?'}/${elem.facts?.total ?? '?'} (threshold ${elem.facts?.threshold ?? '?'}) ·
+              keywords ${(elem.summary?.keywords_hit || []).length}/${elem.summary?.keywords_needed ?? '?'} ·
+              words ${elem.summary?.word_count ?? '?'}/${elem.summary?.word_limit ?? '?'}
+            </div>
+          </div>
+          ${svBlock}
+          ${storyBlock}
+          ${condBlock}
+          <div style="display:flex;flex-direction:column;gap:6px;border-top:1px solid #ccc;padding-top:8px;">
+            <label><b>Verdict:</b>
+              <select id="certificate-verdict" style="margin-left:4px;">
+                <option value="pass">pass — promote (SAT → graduated)</option>
+                <option value="hospital">hospital — hold for later</option>
+                <option value="graveyard">graveyard — cemetery (reject)</option>
+              </select>
+            </label>
+            <label><b>Comments:</b>
+              <textarea id="certificate-comments" style="width:100%;min-height:5em;font-family:monospace;font-size:0.9em;padding:6px;box-sizing:border-box;" placeholder="What did the model do well / badly on the SAT? Reasoning behind the verdict."></textarea>
+            </label>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <button type="button" id="certificate-submit-btn">Submit Certificate</button>
+              <span id="certificate-submit-status" class="hint"></span>
+            </div>
+          </div>`;
+        const satBtn = byId('certificate-submit-btn');
+        if (satBtn) satBtn.addEventListener('click', submitCertificate);
+        return;
+      }
       if (!data.storacle_present) {
-        body.innerHTML = '<div class="hint" style="color:#c60;">⚠ no storacle output in <code>out/</code>. Run storacle (newborn / storacle / sat_ladder recipe) before grading.</div>';
+        // storacle didn't complete. The failure itself is the basis for a
+        // reject/hospital certificate — show it and let the human grade (a
+        // crash can't be a pass, so the picker omits it).
+        const f = data.failure || {};
+        const failBlock = (f.reason || f.by)
+          ? `<div class="mono" style="font-size:0.85em;background:#fff4f4;color:#900;border-left:3px solid #c33;padding:6px;white-space:pre-wrap;max-height:160px;overflow:auto;"><b>storacle did not complete</b> — by <code>${escapeHtml(f.by || 'storacle')}</code>\n${escapeHtml(f.reason || '')}</div>`
+          : '<div class="hint" style="color:#c60;">storacle produced no <code>storacle_meta.json</code> and no failure record was found — it crashed before scoring.</div>';
+        const prev = data.current_certificate;
+        const prevBlock = prev ? `<details style="margin-bottom:8px;"><summary style="cursor:pointer;color:#888;">previously submitted certificate (awaiting puppeteer scan)</summary><div class="mono" style="font-size:0.8em;background:#f8f8f8;padding:6px;border-left:3px solid #ccc;white-space:pre-wrap;">${escapeHtml(JSON.stringify(prev.grade || {}, null, 2))}</div></details>` : '';
+        body.innerHTML = `
+          ${prevBlock}
+          <div class="hint" style="margin-bottom:6px;">No storacle run to review — the failure below is the basis for your verdict.</div>
+          ${failBlock}
+          <div style="display:flex;flex-direction:column;gap:6px;border-top:1px solid #ccc;padding-top:8px;margin-top:8px;">
+            <label><b>Verdict:</b>
+              <select id="certificate-verdict" style="margin-left:4px;">
+                <option value="hospital">hospital — hold for later</option>
+                <option value="graveyard">graveyard — cemetery (reject)</option>
+              </select>
+            </label>
+            <label><b>Comments:</b>
+              <textarea id="certificate-comments" style="width:100%;min-height:5em;font-family:monospace;font-size:0.9em;padding:6px;box-sizing:border-box;" placeholder="Why reject / hospitalize? The failure reason above is captured in the certificate automatically."></textarea>
+            </label>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <button type="button" id="certificate-submit-btn">Submit Certificate</button>
+              <span id="certificate-submit-status" class="hint"></span>
+            </div>
+          </div>`;
+        const btn = byId('certificate-submit-btn');
+        if (btn) btn.addEventListener('click', submitCertificate);
         return;
       }
       const meta = data.storacle_meta || {};
@@ -315,7 +396,18 @@
       }
       refreshCertificate().catch(console.error);
       refreshStoracleObservations().catch(console.error);
-      window.setInterval(() => { refreshCertificate().catch(console.error); }, 2000);
+      // The 2 s re-render rebuilds the panel HTML, which resets the Response
+      // box's scroll — unreadable on a long response. Only re-render while a
+      // recipe is actually RUNNING (the status the fast poll is for), plus one
+      // final render when a run ends. An idle node renders once and stays put
+      // so the human can read/grade. The tick still fires every 2 s, so it
+      // picks up a run the moment one starts.
+      let certWasRunning = false;
+      window.setInterval(() => {
+        const running = !!(window.__lastStatus && window.__lastStatus.run && window.__lastStatus.run.status === 'running');
+        if (running || certWasRunning) refreshCertificate().catch(console.error);
+        certWasRunning = running;
+      }, 2000);
       window.setInterval(() => { refreshStoracleObservations().catch(console.error); }, 5000);
     },
     decorateArtifact() { return null; },

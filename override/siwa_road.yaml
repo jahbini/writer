@@ -1,0 +1,5 @@
+# Per-voyage override layer for the siwa_road voyage recipe. Wins over
+# config/siwa_road.yaml. Model paths are pipe-level (writer pipe's own
+# override.yaml), not here. Per-voyage tuning example:
+#   celarien_generate_ite: {max_chapters: 24, use_lepa_steer: true}
+pipeline: siwa_road

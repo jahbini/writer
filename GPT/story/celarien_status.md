@@ -5,6 +5,59 @@ silent fixes to data files or recipes. Each phase reports and stops.
 
 ---
 
+## 2026-11-03 — VOYAGE relocated writer-side; spine.want/contract.criterion WIRED
+
+Supersedes the old puppeteer-centric placement. Voyage is now a **writer**
+mode recipe, sibling to `story.yaml` (jahbini: puppeteer only schedules
+puppets; the draw is content → writer).
+
+- **Draw scripts moved** puppeteer/scripts → `writer/scripts/`:
+  `novel_arc_generator.coffee`, `celarien_directive_ite.coffee`
+  (join the already-writer `celarien_generate_ite` / `celarien_audit_ite`).
+- **Base recipe** `writer/config/celarien_voyage.yaml` = draw → directive →
+  generate → audit (self-contained, no puppeteer fan-out). Structure only;
+  it must NOT set creative params (include merge is `deepMerge(voyage, base)`
+  with the BASE winning — so a voyage's values survive only because the base
+  omits them).
+- **Per-voyage recipes** `writer/config/{grain_run,tainaron,siwa_road}.yaml`
+  `include: [celarien_voyage.yaml]` and set novel_arc_generator creative
+  params (author_description seed, chapter_count, act_count, optional
+  class_sequence, `want`, `success_criterion`). Per-voyage tuning layer:
+  `writer/override/<voyage>.yaml`. Run via `control_override pipeline: <voyage>`.
+- **spine.want / contract.criterion WIRED** (was the stubbed-out gap): the
+  generator stores `arc.spine.want` + `arc.contract.criterion`; `fillArc`
+  fills `mission` ← want and `success` ← criterion, with situation-derived
+  text as fallback (absent ⇒ byte-identical to pre-wiring). Seeds unchanged
+  (want/criterion do not feed the PRNG). Verified laptop + mini: grain_run
+  3600085183, tainaron 4122582555, siwa_road 2337430182; leak-clean.
+- **Retired** (laptop + mini): puppeteer `celarien_prep`/`celarien_cast`/
+  `celarien_smoke_cast` recipes + `override/celarien_prep.yaml`, the moved
+  draw scripts' puppeteer copies, `params/celarien_setup.yaml`, and the
+  `celarien_setup.yaml` setupDoc bypass in the generator (recipe/override
+  params via L.param are now the single authoritative source).
+- **Puppeteer `/celarien` UI REMOVED** (2026-11-03, laptop + mini): deleted
+  `ui/celarien.html`, the `handleCelarienPage` / `handleCelarienSetupRead` /
+  `handleCelarienAuthorDescription` handlers + their routes in `ui/project.coffee`,
+  and the `/celarien` nav links in plugin.js + the four standalone pages. Puppeteer
+  holds no celarien surface now. (Running mini UI nodes keep the old routes in
+  memory until their next reload; harmless — page gone, nav links gone.)
+- **Voyage RESULTS viewer BUILT puppeteer-side** (2026-11-03): `/voyages` page
+  (`puppeteer/ui/voyages.html`) + read-only reader `puppeteer/ui/voyage_scan.coffee`
+  (`scanVoyages` / `readVoyageDetail`) + `/api/voyage_results` & `/api/voyage_detail`
+  handlers in `project.coffee`, nav link added. Reads each writer pipe's portfolio
+  `out/celarien_{arc,filled_arc,chapter_actuals,audit}.yaml` READ-ONLY and shows
+  seed, spine want/criterion, class mix, per-chapter generated prose + audit verdicts.
+  This is a VIEWER (puppeteer shows results), not a spec surface. Verified on the mini
+  against 2 real portfolios (0.6B + 4B-instruct, seed 3054224746, 3 chapters each).
+  Activates on the puppeteer UI node's next reload.
+- **OPEN / loose ends:** (1) a writer-side voyage AUTHORING UI (the VOYAGE.md
+  workbench) is still unbuilt — the old puppeteer panel was the only authoring
+  surface and it's retired; authoring is CLI/recipe-edit until that page exists.
+  (2) Orphaned puppeteer `celarien_smoke_ite.coffee` / `celarien_fanout_ite.coffee`
+  remain for a possible future writer-arc-based eval fan-out; not wired.
+
+---
+
 ## Phase 1 — loader + validation (COMPLETE, PASSES)
 
     [celarien] Phase 1 validator: PASS

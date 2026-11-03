@@ -47,6 +47,15 @@ init = (ctx) ->
     hostSlug = os.hostname().toLowerCase().split('.')[0].replace(/[^a-z0-9_\-]/g, '-')
     INVENTORY_INTERVAL_MS = 30 * 1000
     publishInventory = ->
+      # Presence heartbeat FIRST (cheap, independent of the scan): the
+      # puppeteer's broker peer-view only engages when a presence beat is
+      # fresh (peerBrokerReady = gate AND peerPresenceFresh, 90s window).
+      # Beat even if the inventory scan below is slow or fails.
+      try
+        await invStatus.memoRequest 'put',
+          key:   "sys/presence/#{hostSlug}"
+          value: {host: os.hostname(), ui_port: (ctx.PORT ? process.env.UI_PORT ? null), pid: process.pid, role: 'writer', at: Date.now()}
+      catch err then null
       try
         raw   = execSync 'bash -s', input: inv.INVENTORY_BASH, encoding: 'utf8', timeout: 15000, maxBuffer: 16 * 1024 * 1024
         pipes = inv.parse raw
@@ -92,6 +101,18 @@ init = (ctx) ->
     unless fs.existsSync(targetCwd) and fs.statSync(targetCwd).isDirectory()
       res.writeHead 404, {'Content-Type': 'text/html; charset=utf-8'}
       return res.end "<h3>pipe not found: <code>#{pipeName}</code></h3><p><a href='/'>home</a></p>"
+
+    # Sticky pipe. This node is launchd-managed (KeepAlive): on the process.exit
+    # below, launchd respawns it at BASE_ROOT with NO CWD env, winning the race
+    # against the bash child. So record the target pipe here — pipe_ui_runner
+    # reads state/current_pipe.txt at boot and re-enters it, so WHICHEVER respawn
+    # wins comes up in the pipe. (The bash child also sets env.CWD, covering the
+    # non-launchd / nohup dev case.)
+    try
+      fs.mkdirSync path.join(BASE_ROOT, 'state'), {recursive: true}
+      fs.writeFileSync path.join(BASE_ROOT, 'state', 'current_pipe.txt'), pipeName + '\n', 'utf8'
+    catch err
+      console.error "[deeplink] could not write current_pipe.txt: #{err?.message ? err}"
 
     # Parse ?action=storacle|sat. Writes control_override.yaml BEFORE
     # the respawn so the new ui_server comes up with that recipe active.
@@ -514,7 +535,9 @@ init = (ctx) ->
     unless fs.existsSync PLUGIN_JS_PATH
       res.writeHead 404, {'Content-Type': 'text/plain; charset=utf-8'}
       return res.end '// writer/ui/plugin.js not found'
-    res.writeHead 200, {'Content-Type': 'application/javascript; charset=utf-8'}
+    # no-store: plugin.js is injected as a <script>, which doesn't reliably
+    # honor Cmd-Shift-R — without this the browser serves a stale copy after edits.
+    res.writeHead 200, {'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'no-store'}
     res.end fs.readFileSync(PLUGIN_JS_PATH, 'utf8')
 
   # ── /api/certificate (GET / POST) ────────────────────────────
@@ -534,6 +557,11 @@ init = (ctx) ->
   STORACLE_TEXT    = -> path.join(OUT_DIR(), 'storacle_text.txt')
   CERTIFICATE_PATH = -> path.join(OUT_DIR(), 'certificate.yaml')
   CERTIFICATES_DIR = -> path.join(OUT_DIR(), 'certificates')
+  # SAT / elementary-stage evidence (the SAT ladder's machine verdicts + the
+  # judged story). At the SAT stage the human grades THIS, not a storacle run.
+  SAT_VERDICT       = -> path.join(OUT_DIR(), 'elementary_verdict.yaml')
+  SAT_STORY         = -> path.join(OUT_DIR(), 'sat_story.txt')
+  SAT_STORY_VERDICT = -> path.join(OUT_DIR(), 'sat_story_verdict.yaml')
   PIPE_RUNTIME_DB  = -> path.join(CWD, 'runtime.sqlite')
   PIPE_STATES_FILE = -> path.join(BASE_ROOT, 'state', 'pipe_states.json')
 
@@ -555,6 +583,17 @@ init = (ctx) ->
       when 'rejected'  then 'graveyard'
       else state ? 'unknown'
 
+  # Gather SAT-ladder evidence for the certificate panel. Returns null when the
+  # pipe has no SAT artifacts, so the panel falls back to storacle / crash.
+  readSatEvidence = ->
+    return null unless fs.existsSync(SAT_VERDICT()) or fs.existsSync(SAT_STORY_VERDICT())
+    ev = {condition_files: []}
+    try ev.elementary_verdict = yaml.load(fs.readFileSync(SAT_VERDICT(), 'utf8'))      if fs.existsSync(SAT_VERDICT())
+    try ev.story_verdict      = yaml.load(fs.readFileSync(SAT_STORY_VERDICT(), 'utf8')) if fs.existsSync(SAT_STORY_VERDICT())
+    try ev.story_text         = fs.readFileSync(SAT_STORY(), 'utf8')                    if fs.existsSync(SAT_STORY())
+    try ev.condition_files    = (fs.readdirSync(OUT_DIR()).filter (f) -> /^sat_verdict_.*\.yaml$/.test(f)).sort()
+    ev
+
   readStoryText = (storyId) ->
     return null unless storyId? and storyId.length
     return null unless fs.existsSync(PIPE_RUNTIME_DB())
@@ -573,12 +612,18 @@ init = (ctx) ->
     state    = readPipeStateForCwd()
     stage    = stageFromState(state)
     hasStoracle = fs.existsSync(STORACLE_META())
+    # When storacle did not complete, surface the failure (pipeline.json death)
+    # so the panel can show WHY and still let the human certify the crash.
+    failure = null
+    unless hasStoracle
+      try failure = JSON.parse(fs.readFileSync(path.join(CWD, 'pipeline.json'), 'utf8')) catch then null
     body =
       ok:                  true
       pipe:                pipeName
       state:               state
       stage:               stage
       storacle_present:    hasStoracle
+      failure:             failure
       storacle_meta:       null
       storacle_text:       null
       current_certificate: null
@@ -588,6 +633,10 @@ init = (ctx) ->
       try body.storacle_text = fs.readFileSync(textPath, 'utf8')
     if fs.existsSync(CERTIFICATE_PATH())
       try body.current_certificate = yaml.load(fs.readFileSync(CERTIFICATE_PATH(), 'utf8'))
+    # Stage-aware evidence: storacle (newborn) wins when present; otherwise the
+    # SAT ladder's verdicts are the gradeable evidence (SAT stage); else 'none'.
+    body.sat_evidence  = readSatEvidence()
+    body.evidence_kind = if hasStoracle then 'storacle' else (if body.sat_evidence? then 'sat' else 'none')
     sendJson res, 200, body
 
   handleCertificatePost = (req, res) ->
@@ -600,46 +649,78 @@ init = (ctx) ->
     gradedBy = String(payload.graded_by ? '').trim() or null
     return sendJson(res, 400, {ok: false, error: "verdict must be pass | hospital | graveyard, got #{verdict}"}) unless verdict in ['pass', 'hospital', 'graveyard']
 
-    # #5 — no storacle = failure. Human can't certify a run that
-    # didn't happen; refuse before any state transition.
-    return sendJson(res, 400, {ok: false, error: 'no storacle output in out/ — nothing to certify'}) unless fs.existsSync(STORACLE_META())
-
+    # A storacle run that CRASHED (no readable storacle_meta.json) can still be
+    # certified — the failure itself is the basis for a hospital/graveyard
+    # verdict (2026-10-31, jahbini). The only thing you can't do without output
+    # is PASS it. When meta is present we freeze the run's test details; when
+    # it's absent we freeze the FAILURE (the pipeline.json death record).
     meta = null
-    try meta = JSON.parse(fs.readFileSync(STORACLE_META(), 'utf8'))
-    return sendJson(res, 400, {ok: false, error: 'storacle_meta.json unreadable'}) unless meta? and typeof meta is 'object'
-    textPath = if fs.existsSync(STORACLE_TEXT()) then STORACLE_TEXT() else STORACLE_RAW()
-    responseText = try fs.readFileSync(textPath, 'utf8') catch then ''
-    storyRow = readStoryText(meta.story_id)
-    storyText = storyRow?.text ? null
-    storyTitle = storyRow?.title ? null
+    if fs.existsSync(STORACLE_META())
+      try meta = JSON.parse(fs.readFileSync(STORACLE_META(), 'utf8'))
+    storacleOk = meta? and typeof meta is 'object'
+    satEv      = readSatEvidence()
+    if not storacleOk and not satEv? and verdict is 'pass'
+      return sendJson res, 400, {ok: false, error: 'cannot PASS: no storacle output and no SAT evidence (the run crashed). Grade it hospital or graveyard.'}
 
     pipeName = path.basename(CWD)
     state    = readPipeStateForCwd()
     stage    = stageFromState(state)
-
     gradedAt = new Date().toISOString()
+
+    test =
+      if storacleOk
+        textPath = if fs.existsSync(STORACLE_TEXT()) then STORACLE_TEXT() else STORACLE_RAW()
+        responseText = try fs.readFileSync(textPath, 'utf8') catch then ''
+        storyRow = readStoryText(meta.story_id)
+        {
+          prompt_text:  meta.template_text ? null
+          story_id:     meta.story_id ? null
+          story_title:  storyRow?.title ? null
+          story_text:   storyRow?.text ? null
+          response:     responseText
+          llm:
+            model_dir:          meta.model_dir ? null
+            adapter_path:       meta.adapter_path ? null
+            temperature:        meta.llm_config?.temperature ? null
+            maxTokens:          meta.llm_config?.maxTokens ? null
+            topP:               meta.llm_config?.topP ? null
+            repetition_penalty: meta.llm_config?.repetition_penalty ? null
+            presence_penalty:   meta.llm_config?.presence_penalty ? null
+            think_prefill:      meta.llm_config?.think_prefill ? null
+          generated_at:     meta.generated_at ? null
+          prompt_tokens:    meta.prompt_tokens ? null
+          generated_tokens: meta.generated_tokens ? null
+          elapsed_sec:      meta.elapsed_sec ? null
+        }
+      else if satEv?
+        # SAT-stage grade — freeze the SAT ladder evidence the human judged.
+        {
+          stage_evidence:     'sat'
+          elementary_verdict: satEv.elementary_verdict ? null
+          story_verdict:      satEv.story_verdict ? null
+          story_text:         satEv.story_text ? null
+          condition_files:    satEv.condition_files ? []
+        }
+      else
+        # No storacle output — the test record IS the failure.
+        death = try JSON.parse(fs.readFileSync(path.join(CWD, 'pipeline.json'), 'utf8')) catch then null
+        {
+          failed:   true
+          failure:
+            by:        death?.by ? 'storacle'
+            reason:    death?.reason ? 'storacle produced no storacle_meta.json (the run crashed before scoring)'
+            timestamp: death?.timestamp ? gradedAt
+          prompt_text: null
+          story_id:    null
+          story_title: null
+          story_text:  null
+          response:    null
+        }
+
     cert =
       pipe:  pipeName
       stage: stage
-      test:
-        prompt_text:  meta.template_text ? null
-        story_id:     meta.story_id ? null
-        story_title:  storyTitle
-        story_text:   storyText
-        response:     responseText
-        llm:
-          model_dir:         meta.model_dir ? null
-          adapter_path:      meta.adapter_path ? null
-          temperature:       meta.llm_config?.temperature ? null
-          maxTokens:         meta.llm_config?.maxTokens ? null
-          topP:              meta.llm_config?.topP ? null
-          repetition_penalty: meta.llm_config?.repetition_penalty ? null
-          presence_penalty:  meta.llm_config?.presence_penalty ? null
-          think_prefill:     meta.llm_config?.think_prefill ? null
-        generated_at: meta.generated_at ? null
-        prompt_tokens:    meta.prompt_tokens ? null
-        generated_tokens: meta.generated_tokens ? null
-        elapsed_sec:      meta.elapsed_sec ? null
+      test:  test
       grade:
         verdict:   verdict
         comments:  comments
@@ -666,6 +747,19 @@ init = (ctx) ->
     catch err
       return sendJson res, 500, {ok: false, error: "write failed: #{err?.message ? err}"}
 
+    # ── MQTT: push the grade to the puppeteer (2026-10-31) ──
+    # The puppeteer subscribes `cert/+/graded` and applies the verdict to
+    # pipe_states.json the instant it arrives — no hf_scan, no rescan. Retained,
+    # so a puppeteer that subscribes/reconnects later still catches the latest.
+    # Null-safe: if the node-boot broker isn't up, the file write above still
+    # stands and hf_scan's certificate_scan_ite remains the durable fallback.
+    try
+      ctx.certBus?()?.publish "cert/#{pipeName}/graded",
+        {verdict: verdict, stage: stage, graded_at: gradedAt}, true
+      console.log "[mqtt-cert] published cert/#{pipeName}/graded verdict=#{verdict}"
+    catch err
+      console.error "[mqtt-cert] publish failed (file write still stands): #{err?.message ? err}"
+
     sendJson res, 200,
       ok:        true
       pipe:      pipeName
@@ -691,5 +785,5 @@ init = (ctx) ->
 
 module.exports =
   # No preStartup — writer has no sticky-pipe chdir.
-  portDefault: 4311
+  portDefault: 6100
   init:        init

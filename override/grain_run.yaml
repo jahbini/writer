@@ -1,0 +1,7 @@
+# Per-voyage override layer for the grain_run voyage recipe. Applied on
+# top of config/grain_run.yaml (which includes celarien_voyage.yaml);
+# this layer wins. Model paths are NOT set here — they are pipe-level
+# facts in the writer pipe's own override.yaml (run.loraLand /
+# run.quantized_dir). Put per-voyage tuning here, e.g.:
+#   celarien_generate_ite: {max_chapters: 24, use_lepa_steer: true}
+pipeline: grain_run

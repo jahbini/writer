@@ -1,0 +1,96 @@
+# =====================================================================
+#   celarien_voyage.yaml — writer-side Celarien VOYAGE mode (base)
+# =====================================================================
+#
+#   The voyage mode of the story pipeline, self-contained in writer —
+#   sibling to story.yaml / spystory.yaml / diary_ite.yaml. Runs the
+#   whole deterministic-arc voyage end to end on a writer pipe:
+#
+#     novel_arc_generator   SHA-256(author_description)→PRNG→arc  (no LLM)
+#     celarien_directive_ite spread + render-safe directive + LEPA steer
+#     celarien_generate_ite  one callLLM per chapter → prose actuals
+#     celarien_audit_ite     LLM-judge each chapter vs. its planned spread
+#
+#   This is a BASE recipe. It defines structure only. A VOYAGE is a thin
+#   recipe that `include: [celarien_voyage.yaml]` and sets the creative
+#   inputs on novel_arc_generator (author_description seed, chapter_count,
+#   act_count, optional class_sequence, want, success_criterion). See
+#   writer/config/grain_run.yaml for the worked example.
+#
+#   IMPORTANT (include semantics): the runner merges an include as
+#   deepMerge(voyageRecipe, base) with the BASE winning on any key it
+#   defines. So this base MUST NOT set the per-voyage creative params —
+#   if it did, it would clobber the voyage's values. It sets only run/
+#   deps/makes/model-pointer params; the voyage fills the creative keys.
+#
+#   Model paths are PIPE-level facts: the writer pipe's own override.yaml
+#   sets run.loraLand / run.quantized_dir. Step blocks only point at them
+#   by name (${run.quantized_dir}). Per-voyage tuning (max_chapters,
+#   use_lepa_steer, temperature) goes in writer/override/<voyage>.yaml.
+#
+#   See writer/GPT/story/celarien_status.md and grand_scheme.md.
+
+run:
+  output_dir: out
+  data_dir:   data
+  debug_s:    false
+
+artifacts:
+  # data/*.yaml (celarien_story_library, iching_*, lepa_framework) are
+  # meta-layer reads via L.theLowdown — not declared here.
+  celarien_arc_json:
+    target: out/celarien_arc.yaml
+  celarien_filled_arc_json:
+    target: out/celarien_filled_arc.yaml
+  celarien_directives_jsonl:
+    target: out/celarien_directives.jsonl
+  celarien_chapter_actuals_json:
+    target: out/celarien_chapter_actuals.yaml
+  celarien_audit_json:
+    target: out/celarien_audit.yaml
+
+# =====================================================================
+# Steps (strictly linear).
+# =====================================================================
+
+# Deterministic draw. NO creative params here — the voyage recipe sets
+# author_description / chapter_count / act_count / class_sequence / want /
+# success_criterion (they survive the include merge because this base
+# omits them).
+novel_arc_generator:
+  run: novel_arc_generator.coffee
+  depends_on: []
+  needs: []
+  makes: [celarien_arc_json]
+  use_celarien_arc: true
+
+celarien_directive_ite:
+  run: celarien_directive_ite.coffee
+  depends_on: [novel_arc_generator]
+  needs: [celarien_arc_json]
+  makes: [celarien_filled_arc_json, celarien_directives_jsonl]
+  use_celarien_arc: true
+
+celarien_generate_ite:
+  run: celarien_generate_ite.coffee
+  depends_on: [celarien_directive_ite]
+  needs: [celarien_directives_jsonl]
+  makes: [celarien_chapter_actuals_json]
+  use_celarien_arc: true
+  quantized_model_dir: ${run.quantized_dir}
+  temperature: 0.85
+  top_p: 0.9
+  max_tokens: 1500
+  # Bounded by default; raise per voyage in override once cost is known.
+  max_chapters: 3
+  # use_lepa_steer default OFF (byte-identical baseline). Set true in
+  # writer/override/<voyage>.yaml to activate the spine's LEPA steer.
+
+celarien_audit_ite:
+  run: celarien_audit_ite.coffee
+  depends_on: [celarien_generate_ite]
+  needs: [celarien_filled_arc_json, celarien_chapter_actuals_json]
+  makes: [celarien_audit_json]
+  use_celarien_arc: true
+  grader_model_dir:    ${run.quantized_dir}
+  quantized_model_dir: ${run.quantized_dir}

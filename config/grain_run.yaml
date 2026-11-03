@@ -1,0 +1,38 @@
+# ─── Voyage: The Grain Run ──────────────────────────────────────────
+# The northern run through the straits to the Pontic shore and back:
+# convoys, tolls, steppe traders, and the Amazons on home water. The
+# sea empire still eats by this grain, and the land kings are learning
+# they can close a strait with a wall.
+#
+# A voyage recipe: includes the celarien_voyage base and sets ONLY the
+# creative inputs on novel_arc_generator. Run via control_override
+# pipeline: grain_run (per-pipe tuning in override/grain_run.yaml).
+
+include: [celarien_voyage.yaml]
+
+novel_arc_generator:
+  # author_description is a PRNG SEED, not rendered prose. Changing it
+  # re-rolls the whole deterministic draw. (This phrasing → seed
+  # 3600085183: 0 adjacent-duplicate situations, max-repeat 2, 22/24
+  # distinct.) Default class policy (no class_sequence): port_trade →
+  # games → pirates → crew_conflict, threshold at each act end.
+  author_description: >-
+    The grain run north through the straits to the Pontic shore. The
+    Celarien joins a late convoy against the autumn gales, carrying the
+    sea empire's bread past tolls and raiders while the land kings test
+    how tightly a strait can be closed; the Amazons are on home water.
+  chapter_count: 24
+  act_count: 4
+
+  # ── Authored intent (the spine) — RENDERED text, write clean prose ──
+  # want fills "What is wanted here" in every chapter's directive;
+  # success_criterion fills "The success this chapter would look like"
+  # and is what celarien_audit_ite grades against.
+  want: >-
+    Get the grain home and keep the strait open one more season — feed the
+    city, pay the crew, and deny the land kings the proof that a wall can
+    starve the sea out of the trade.
+  success_criterion: >-
+    The convoy reaches home water with hulls still trading and the Amazons
+    still aboard; the strait is crossed, not conceded, and the captain's
+    reading held true where it counted.

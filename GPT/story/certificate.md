@@ -168,3 +168,47 @@ plugin doesn't own this) shows:
 - `~/puppeteer/GPT/ui/project_plugin.md` — peer_pipes panel + states.
 - `~/pipeline/config/newborn.yaml` — the recipe that produces the
   storacle output a newborn certificate attests to.
+
+## MQTT cert-push — event-driven apply (2026-10-31)
+
+The grade no longer waits for `hf_scan`. The fused node opens the `ipc/broker`
+pub/sub at NODE BOOT (`bootFusedNode` → `M.certBus`; first node hosts the Broker
+on `state/runner.sock`, the other is a client). On a human grade:
+
+- **writer `POST /api/certificate`** writes `out/certificate.yaml` as before AND
+  publishes `cert/<pipe>/graded {verdict, stage, graded_at}` (retained).
+- **puppeteer plugin** subscribes `cert/+/graded` and applies the verdict via
+  `certificate_scan_ite.nextStateFor` (exported) → `state/pipe_states.json`
+  immediately, then best-effort archives the puppet's `certificate.yaml`
+  (same-host `out/certificates/`). The peer-pipes panel reflects the new state
+  without a rescan. Works whether the puppeteer hosts the broker or is a client.
+
+Graceful degradation: if the broker isn't up, the file write stands and
+`certificate_scan_ite` (in `hf_scan.yaml`) is the durable fallback — it also
+catches grades published while the puppeteer was down (broker retention is
+in-memory, lost on a host restart). So: MQTT for live responsiveness + hf_scan
+for durability. Proven live on the laptop + mini pairs (`continue → hospital`,
+logged `[mqtt-cert] APPLIED … via MQTT — no rescan`). PoC + plan:
+`~/claude_zone/proof/README_mqtt.md`.
+
+Files touched: `pipeline/pipe_ui_runner.coffee` (boot broker), `pipeline/meta/ui.coffee`
+(`ctx.certBus()`), `writer/ui/project.coffee` (publish), `puppeteer/ui/project.coffee`
+(subscribe+apply), `puppeteer/scripts/certificate_scan_ite.coffee` (`@nextStateFor` export).
+
+## Stage-aware evidence — SAT grading (2026-10-31)
+
+The certificate panel used to render only STORACLE (newborn-stage) evidence, so a
+pipe sitting `cert_pending` at the **SAT stage** (after the SAT ladder) looked
+ungradeable — no `storacle_meta.json`, so the panel wrongly read it as a crash
+and offered no pass. Fixed: the GET handler now returns `evidence_kind`
+(`storacle` | `sat` | `none`) + a `sat_evidence` block read from the ladder's
+artifacts — `out/elementary_verdict.yaml`, `out/sat_story_verdict.yaml`,
+`out/sat_story.txt`, and the `out/sat_verdict_*.yaml` condition matrix. When
+`evidence_kind === 'sat'` the panel shows the elementary pass/bucket + fact/
+keyword/word tallies, the story verdict, the judged story, and the condition
+files, with the full pass/hospital/graveyard picker. POST allows pass on SAT
+evidence (not only storacle) and freezes the SAT evidence into the cert's `test`.
+Promotion is by the pipe's CURRENT puppeteer state: `nextStateFor('SAT','pass')`
+→ `graduated`. (`readSatEvidence` in `writer/ui/project.coffee`; SAT branch in
+`writer/ui/plugin.js`.) The MQTT apply now also clears `cert_pending` on apply
+(it previously left the flag set).

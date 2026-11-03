@@ -1,0 +1,58 @@
+# ─── Voyage: The Cape ───────────────────────────────────────────────
+# South to Tainaron, the hard lee shore at the land kings' own tip,
+# where a mouth of the underworld opens at the enemy's doorstep. Enemy
+# water the whole way: raiders, a close hull, and the long descent.
+#
+# Sets an explicit class_sequence (pirate/crew heavy, few games) to bend
+# the arc toward hard water and the katabasis — the default cycle would
+# read too much like a trading tour.
+
+include: [celarien_voyage.yaml]
+
+novel_arc_generator:
+  # Seed 4122582555: 0 adjacent-duplicate situations, max-repeat 2.
+  author_description: >-
+    South to Tainaron, the hard lee shore at the land kings' own tip,
+    where a mouth of the underworld opens at the enemy's doorstep; enemy
+    water the whole way down, raiders in every bay, a close and angry
+    hull, the long descent waiting at the cape, and the captain trusting
+    a reading he cannot yet check.
+  chapter_count: 24
+  act_count: 4
+
+  # ── Authored intent (the spine) ──
+  want: >-
+    Reach the mouth at the cape, put the question to the underworld, and
+    bring the ship and every living soul back off the enemy's shore — the
+    captain needs the one answer he has been afraid to ask.
+  success_criterion: >-
+    The Celarien clears the cape and stands out to open water with her crew
+    intact; the descent was made and survived, and whatever the oracle said
+    is carried home rather than buried at Tainaron.
+
+  # Act ends (6,12,18,24) are thresholds; the cape climax is the last.
+  class_sequence:
+    - port_trade      # 1  provision for enemy water
+    - crew_conflict   # 2
+    - pirates         # 3
+    - port_trade      # 4
+    - pirates         # 5
+    - threshold       # 6  (act 1)
+    - pirates         # 7  hard water
+    - crew_conflict   # 8
+    - games           # 9  the athlete earns passage
+    - pirates         # 10
+    - crew_conflict   # 11
+    - threshold       # 12 (act 2)
+    - pirates         # 13 the enemy coast
+    - crew_conflict   # 14
+    - port_trade      # 15
+    - pirates         # 16
+    - crew_conflict   # 17
+    - threshold       # 18 (act 3)
+    - crew_conflict   # 19 the descent
+    - pirates         # 20
+    - port_trade      # 21
+    - crew_conflict   # 22
+    - pirates         # 23
+    - threshold       # 24 (act 4 — the cape, the mouth)

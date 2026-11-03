@@ -1,0 +1,31 @@
+# ─── Voyage: The Siwa Road ──────────────────────────────────────────
+# The long way out of Egypt to the ram-horned desert oracle the ship's
+# own hull once served. Nile trade and old-kingdom markets by day; the
+# pull of the oracle underneath. A homecoming the Celarien half-dreads.
+#
+# Default class policy (no class_sequence): the trade-and-oracle balance
+# suits this voyage; thresholds fall at each act end on their own.
+
+include: [celarien_voyage.yaml]
+
+novel_arc_generator:
+  # Seed 2337430182: 0 adjacent-duplicate situations, max-repeat 2,
+  # 22/24 distinct.
+  author_description: >-
+    The long way up the Nile out of Egypt to the ram-horned desert oracle
+    the ship's own hull once served, through the old-kingdom markets with
+    the oracle's pull underneath the whole passage. The Celarien is going
+    home to a shrine that knows her timbers, and the captain is not sure he
+    wants the answer the gear-train keeps turning toward.
+  chapter_count: 24
+  act_count: 4
+
+  # ── Authored intent (the spine) ──
+  want: >-
+    Bring the ship home to the shrine that first blessed her hull and hear
+    the ram-horned oracle out — the captain wants the homecoming without
+    the reckoning it will almost certainly demand.
+  success_criterion: >-
+    The Celarien reaches the desert shrine and the oracle is faced squarely;
+    the ship leaves Egypt changed but whole, the debt of her provenance
+    acknowledged rather than fled.
