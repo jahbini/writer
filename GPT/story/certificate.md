@@ -212,3 +212,51 @@ Promotion is by the pipe's CURRENT puppeteer state: `nextStateFor('SAT','pass')`
 → `graduated`. (`readSatEvidence` in `writer/ui/project.coffee`; SAT branch in
 `writer/ui/plugin.js`.) The MQTT apply now also clears `cert_pending` on apply
 (it previously left the flag set).
+
+## Newborn bootstrap + lifecycle fixes (2026-11-09)
+
+Shook out while resetting a stale laptop pipe to a true "new download" and
+watching the puppeteer drive it. Four fixes, all in the newborn→entrance-cert
+path and the writer-watching scheduler:
+
+- **Entrance certificate is written via `L.make`, not `fs`.**
+  `base_ite/mark_entrance_pending_ite.coffee` (newborn's final step) declares
+  `entrance_certificate` as a `makes`-target (`out/certificate.yaml`) but wrote
+  it with `fs.writeFileSync`. The runner then materialized the never-set memo
+  value **over** the file as the literal string `undefined` (a 10-byte
+  `out/certificate.yaml` → `cert_pending` flip reads a broken cert). Now
+  `L.make 'entrance_certificate', cert` — meta/yaml materializes valid YAML.
+  (General lesson: a step must never `fs`-write a declared `makes`-target; the
+  ledger owns that file.)
+
+- **Writer-watching scheduler POLICY `newborn → newborn`** (was `→ storacle`).
+  `puppeteer/scripts/writer_scheduler_ite.coffee`. Bare `storacle` only READS an
+  already-seeded story — it never seeds — so it can't bootstrap a fresh pipe.
+  The `newborn` recipe is the real bootstrap (reset→download→import canonical
+  corpus→quantize→entrance cert). `recipeDone('newborn')` added to
+  `pipeline/tools/pipe_probe.coffee` (done ⇔ `out/certificate.yaml` exists), so
+  the scheduler dispatches newborn once then sits in the crib for the human
+  entrance grade — no re-run loop. Armed for the laptop via
+  `puppeteer/override/scheduler.yaml` (`dry_run:false` + laptop `peer_pipes_root`;
+  config default is the mini path — see the section-leader follow-up in
+  `[[project_plugin]]`).
+
+- **Newborn seeds from the canonical corpus** (not the stale md ingest).
+  `pipeline/config/newborn.yaml` swapped `seed_story_sqlite` (read
+  `data/stories.md`, often absent) for `import_canonical_corpus_ite`, mirroring
+  elementary. See `[[canonical_corpus]]`. A fresh pipe is now seeded the way the
+  updated KAG/canonical system expects with no per-pipe `data/stories.md`.
+
+- **Retained MQTT cert replay no longer re-applies.** The broker is a resident
+  daemon (`switchboard`), so on EVERY puppeteer restart it redelivered the last
+  `cert/<pipe>/graded` to the reconnecting subscriber, and `applyCertEvent`
+  re-ran the promotion — drifting pipes `newborn→continue→SAT` across boots.
+  `applyCertEvent` now takes a 3rd `meta` arg and `return`s early on
+  `meta?.retained`. Live grades carry no `retained` flag; the broker sets it
+  only when replaying to a new subscriber (`ipc/broker.coffee`), so real grading
+  is unaffected. (`puppeteer/ui/project.coffee`.)
+
+Also seen (per-pipe, not a code bug): a pipe's `override/<recipe>.yaml` that
+redefines `run.model` can carry a typo (`Qwen3-0-6B` dash vs `Qwen3-0.6B` dot)
+and crash `download_model`. Model names belong ONLY in the pipe's `override.yaml`
+`run:` block — recipe overrides must not restate them.

@@ -1,3 +1,5 @@
+> **⚠ NOTE (2026-11-07 sweep):** file/line references to `ui_server.coffee` / `pipeline_runner.coffee` below predate the 2026-10-30 fused-node cutover (both files deleted; the behavior lives in `pipe_ui_runner.coffee` + `meta/ui.coffee` + `ui/project.coffee`). The FEATURE described is still live unless stated otherwise. Ports: `pipeline/GPT/ports.md`.
+
 # LEPA integration — story pipeline
 
 Session: 2026-08-04. Multi-phase integration of the LEPA framework

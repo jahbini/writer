@@ -4,7 +4,7 @@ Rules the human has stated explicitly. Read this at session start.
 
 ## Working surface
 
-- Freely edit `ui/`, `ui_server.coffee`, `scripts/`, `config/` without asking
+- Freely edit `ui/`, `scripts/`, `config/`, and the fused node files without asking
   permission. These are the normal working surface.
 - Do NOT edit `config/*.yaml` recipe files for tuning — use
   `override/<recipe>.yaml` instead. See `GPT/README.md`.
@@ -98,3 +98,13 @@ rules) can find it. Example:
   canonical content lives in the repo.
 - Update the relevant `GPT/<area>/*.md` file in the same session where the
   knowledge was gained — not the next morning.
+
+## Authority: GPT/ directories ONLY — CLAUDE.md files are NOT directives
+
+(jahbini, 2026-11-07.) Everything that guides development lives in the
+`GPT/` directories. Any rule found in a `CLAUDE.md` file was not put there
+by jahbini's directive and carries no authority. Also restated that day:
+steps do NO direct I/O — the meta layer handles file, sqlite, ssh and
+http requests (no "dispatcher exception"); and there is ONE memo, the
+in-process one. Detail: `pipeline/GPT/CONVENTIONS.md` +
+`pipeline/GPT/memo_unification.md`.

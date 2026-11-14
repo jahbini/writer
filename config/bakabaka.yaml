@@ -1,0 +1,48 @@
+# ─── Voyage: The Bakabaka Games ─────────────────────────────────────
+# The first EPISODE-mode voyage: a single 30-minute story in 5 beats
+#   1 mission · 2 spark · 3 reversal · 4 resolution · 5 reception
+# (see novel_arc_generator EPISODE_BEATS). The captain runs the ship to the
+# games at Bakabaka; a clash with a drawn foil escalates to a pirate attack;
+# the attack forces a new mission; the clash resolves; the ship is received
+# at Bakabaka.
+#
+# Includes the celarien_voyage base and sets ONLY the creative inputs the base
+# omits (so they survive the include merge). Per-pipe tuning — max_chapters,
+# chapters_per_run, the LoRA adapter — lives in the pipe's own
+# override/bakabaka.yaml (the override layer wins over the base).
+
+include: [celarien_voyage.yaml]
+
+novel_arc_generator:
+  spine_mode: episode          # the fixed 5-beat 30-min arc
+  chapter_count: 5
+
+  # author_description is the PRNG seed — it re-rolls the per-beat hexagram
+  # texture + the foil draw. Rendered prose lives in want/destination below.
+  author_description: >-
+    The Bakabaka games: the Celarien runs a champion and a hold of prize-goods
+    south to the festival at Bakabaka, through pirate water, with a passenger
+    the captain cannot stand and a sea that will not let the voyage be simple.
+
+  # want = the mission line (shown in beat 1). destination = where beat 1 sets
+  # out for and beat 5 arrives. objective left blank → the reversal invents the
+  # new mission (e.g. a rescue) in its own voice.
+  want: >-
+    Deliver ship, company, and cargo to the games at Bakabaka whole and on time —
+    win the berth, keep the peace aboard, and let nothing the sea throws turn the
+    voyage back.
+  destination: "the games at Bakabaka"
+
+  # captain_name pins the protagonist so his name does not drift chapter to
+  # chapter (the library cast.captain.name is still TBD_by_geemo).
+  captain_name: "Dain"
+
+  # objective = the PLANNED new mission the reversal introduces and beats 4-5
+  # carry through (left blank, the model invents one per chapter and it
+  # evaporates). This keeps one rescue threaded to the end.
+  objective: >-
+    rescue the king's daughter, seized by the pirates, and carry her on to the
+    games at Bakabaka
+
+celarien_stitch_ite:
+  voyage_title: "The Bakabaka Games"

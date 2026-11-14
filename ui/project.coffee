@@ -8,7 +8,7 @@
 #   - /pipe/<name> deep-link that puppeteer's peer_pipes panel uses
 #
 # Thin plugin — no SSH divergence, no sticky-pipe chdir. Writer binds
-# the canonical port 4311.
+# the canonical port 8100.
 
 fs   = require 'fs'
 path = require 'path'
@@ -785,5 +785,7 @@ init = (ctx) ->
 
 module.exports =
   # No preStartup — writer has no sticky-pipe chdir.
-  portDefault: 6100
+  # Port plan (jahbini 2026-11-07, pipeline/GPT/ports.md): puppeteer 8000,
+  # writer 8100, writer's pipes 8101+ (oldest lowest), next service 8200.
+  portDefault: 8100
   init:        init

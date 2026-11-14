@@ -44,10 +44,6 @@
   Report: writer/GPT/story/celarien_status.md.
 ###
 
-fs   = require 'fs'
-path = require 'path'
-yaml = require 'js-yaml'
-
 # ── LLM judge scaffolding (same pattern as sat_story_ite.coffee) ──
 
 stripJson = (rawText) ->
@@ -70,7 +66,13 @@ stripJson = (rawText) ->
 callWithThinkRescue = (L, llmArgs) ->
   resp = await L.callLLM llmArgs
   raw = String(resp?.rawText ? resp?.text ? '')
+  # Closed think block → thinking model finished; keep it.
   return raw if raw.indexOf('</think>') >= 0
+  # No OPEN think block → non-thinking (instruct) model answered; take it
+  # directly. Rescuing would discard the JSON verdict and keep a truncated
+  # continuation (same bug as the generator). (2026-11-05)
+  return raw unless raw.indexOf('<think>') >= 0
+  # Opened but unclosed <think> → stuck mid-reasoning; force close + continue.
   rescue = "\n\nOK, time is up. Answering now.\n</think>\n\n"
   args2 = Object.assign {}, llmArgs,
     prompt:    llmArgs.prompt + raw + rescue
@@ -162,12 +164,19 @@ judge = (L, prompt, opts = {}) ->
 
 # ── Whole-arc audit ───────────────────────────────────────────────
 
-auditArc = (L, filledArc, actualsMap) ->
+auditArc = (L, filledArc, actualsMap, priorByKey = {}) ->
   chapterKeys = Object.keys(filledArc?.chapters ? {}).sort()
   results = []
   for chapterKey in chapterKeys
     chapter = filledArc.chapters[chapterKey]
     actualText = actualsMap?[chapterKey]
+    # Incremental: if this chapter was already judged in a prior run (a real
+    # verdict, not the unaudited skeleton), reuse it — don't spend judge calls
+    # re-grading finished chapters. Only newly-generated chapters get judged.
+    prior = priorByKey[chapterKey]
+    if prior? and prior.invariants_intact isnt null and prior.success_criterion isnt 'unaudited'
+      results.push prior
+      continue
     unless actualText? and String(actualText).trim().length
       results.push
         chapter_key:        chapterKey
@@ -218,7 +227,17 @@ auditArc = (L, filledArc, actualsMap) ->
     catch _err
       actualsMap = {}
 
-    results = await auditArc(L, filledArc, actualsMap)
+    # Resume: reuse verdicts from prior runs (persisted in out/celarien_audit.yaml)
+    # so incremental generation only costs judge calls for the NEW chapters.
+    priorByKey = {}
+    try
+      prev = L.theLowdown('out/celarien_audit.yaml')?.value
+      if Array.isArray(prev)
+        priorByKey[r.chapter_key] = r for r in prev when r?.chapter_key
+    catch _err
+      priorByKey = {}
+
+    results = await auditArc(L, filledArc, actualsMap, priorByKey)
     regens = (r for r in results when r.regen_needed).length
     console.log "[celarien_audit_ite] audited #{results.length} chapters, #{regens} regen trigger(s)"
 

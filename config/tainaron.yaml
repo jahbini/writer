@@ -56,3 +56,7 @@ novel_arc_generator:
     - crew_conflict   # 22
     - pirates         # 23
     - threshold       # 24 (act 4 — the cape, the mouth)
+
+# Manuscript title for the stitched portfolio output.
+celarien_stitch_ite:
+  voyage_title: "The Cape"

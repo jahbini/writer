@@ -42,7 +42,15 @@ stripText = (rawText, seed = null) ->
 callWithThinkRescue = (L, llmArgs) ->
   resp = await L.callLLM llmArgs
   raw = String(resp?.rawText ? resp?.text ? '')
+  # Closed think block → a thinking model finished reasoning; keep it.
   return raw if raw.indexOf('</think>') >= 0
+  # No OPEN think block either → a NON-thinking (instruct) model that simply
+  # answered. Do NOT rescue: re-prompting past an injected </think> makes
+  # stripText keep only the truncated continuation while DISCARDING this
+  # complete answer — the 2026-11-05 chapter-truncation / mid-stream bug. Take it.
+  return raw unless raw.indexOf('<think>') >= 0
+  # Opened <think> but ran out of budget before closing → genuinely stuck
+  # mid-reasoning; force the close and continue (thinking models only).
   rescue = "\n\nOK, time is up. Answering now.\n</think>\n\n"
   args2 = Object.assign {}, llmArgs,
     prompt:    llmArgs.prompt + raw + rescue
@@ -59,15 +67,13 @@ callWithThinkRescue = (L, llmArgs) ->
       L.done()
       return
 
-    # Directives can arrive from either:
-    #   - a first-class artifact key `celarien_directives_jsonl`
-    #     (present when this step is chained after Phase 3 directly
-    #     in a single-recipe run), OR
-    #   - a source-only file `out/celarien_directives.jsonl`
-    #     scp-pushed by the puppeteer's celarien_fanout_ite (the
-    #     peer-side celarien_run wiring).
-    # Try the file path first — that's the wired-fanout normal.
-    # jsonl meta may return either an array or the raw string.
+    # The directive step (celarien_directive_ite) makes
+    # `celarien_directives_jsonl` with target out/celarien_directives.jsonl,
+    # so in the self-contained voyage recipe the directives are available
+    # both as the on-disk jsonl file and as the in-run artifact. Read the
+    # file via the meta layer first (parsed jsonl → array of objects),
+    # falling back to the in-run artifact. jsonl meta may return either an
+    # array or the raw string, so handle both below.
     raw = null
     try
       raw = L.theLowdown('out/celarien_directives.jsonl')?.value ? null
@@ -97,16 +103,64 @@ callWithThinkRescue = (L, llmArgs) ->
     modelDir = L.param 'quantized_model_dir', L.param('model_dir', null)
     throw new Error "[celarien_generate_ite] quantized_model_dir required" unless modelDir?
     adapter    = L.param 'adapter_dir', null
+    # Apply the LoRA adapter only on the FINAL beat (the reception) when
+    # adapter_final_only is set — base model carries beats 1-4, the adapter
+    # polishes the closing. Off → adapter (if any) applies to every chapter.
+    adapterFinalOnly = L.param('adapter_final_only', false) is true
     temp       = Number L.param('temperature', 0.85)
     topP       = Number L.param('top_p', 0.9)
     maxTok     = Number L.param('max_tokens', 1500)
-    maxCh      = Number L.param('max_chapters', 3)
+    # Incremental generation (the writer pipe completes the book one bounded
+    # MLX generation at a time, never 24-in-one-process):
+    #   chapters_per_run — how many NEW chapters to generate THIS run (default 1)
+    #   max_chapters     — TOTAL cap across runs (how much of the arc to ever
+    #                      generate; default = the whole arc)
+    # Each run reads the already-written actuals, generates the next ungenerated
+    # chapter(s), merges, and reports how many remain. The pipe is re-fired (by
+    # the puppeteer / scheduler) until the arc is complete — resumable after a
+    # crash, and naturally fannable across graduated pipes.
+    perRun     = Math.max 1, Number(L.param('chapters_per_run', 1))
+    totalCap   = Number L.param('max_chapters', directives.length)
+    totalCap   = directives.length unless Number.isFinite(totalCap) and totalCap > 0
+    totalGoal  = Math.min totalCap, directives.length
     sysPrompt  = L.param 'system_prompt',
       "You are writing one chapter of a serial maritime story about the ship Celarien, a trireme carrying an ensemble crew through the last years of the sea empire. Third person past tense. Prose, no headings. Follow the directive."
 
-    actuals = {}
+    # Resume: start from whatever this pipe has already generated (persisted in
+    # out/celarien_chapter_actuals.yaml across runs — fresh-run never clears out/).
+    existing = {}
+    try
+      prev = L.theLowdown('out/celarien_chapter_actuals.yaml')?.value
+      existing = prev if prev? and typeof prev is 'object' and not Array.isArray(prev)
+    catch _err
+      existing = {}
+    actuals = Object.assign {}, existing
+    isDone  = (t) -> t? and String(t).trim().length > 0
+    doneKeys = -> (k for own k, t of actuals when isDone(t))
+
+    # Rewrite an arbitrary chapter: `regen_chapters` lists chapters to drop from
+    # the resumed set so the loop regenerates them (one bounded fire each — a
+    # fresh sample). Accepts "ch_0012", a bare number ("12"), a comma/space list,
+    # or a yaml array. Empty = resume normally. The UI surfaces this as a Run-panel
+    # text field (celarien_voyage.yaml: regen_chapters: [UI_textarea, '']).
+    regenParam = L.param('regen_chapters', '')
+    regenKeys = []
+    addRegen = (x) ->
+      s = String(x ? '').trim()
+      return unless s.length
+      regenKeys.push(if /^\d+$/.test(s) then "ch_#{s.padStart(4, '0')}" else s)
+    if Array.isArray(regenParam) then addRegen(x) for x in regenParam
+    else addRegen(x) for x in String(regenParam).split(/[\s,]+/)
+    for k in regenKeys when actuals[k]?
+      delete actuals[k]
+      console.log "[celarien_generate_ite] regen requested: cleared #{k} for rewrite"
+
     useSteer = L.param('use_lepa_steer', false) is true
-    for d, i in directives when i < maxCh
+    madeThisRun = 0
+    for d in directives
+      break if madeThisRun >= perRun                 # one bounded run's worth
+      break if doneKeys().length >= totalGoal        # whole arc (or cap) done
+      continue if isDone(actuals[d.chapter_key])     # already generated — skip
       # Gated LEPA steer: a CLOSED <think> seed at the assistant turn head
       # (the beat-level lever). Default off → byte-identical to the pre-LEPA
       # baseline. Closed (not open) so a NON-thinking instruct model can't
@@ -124,7 +178,12 @@ callWithThinkRescue = (L, llmArgs) ->
         temperature: temp
         topP:        topP
         raw:         true
-      llmArgs.adapterPath = adapter if adapter?
+      # adapter_final_only → only the reception beat (or the last chapter if a
+      # non-episode run) gets the adapter; otherwise every chapter does.
+      isFinalBeat = (d.beat?.role is 'reception') or (not d.beat? and d is directives[directives.length - 1])
+      useAdapter  = adapter? and (not adapterFinalOnly or isFinalBeat)
+      llmArgs.adapterPath = adapter if useAdapter
+      console.log "[celarien_generate_ite] #{d.chapter_key} using adapter #{adapter}" if useAdapter
       raw =
         if steerText?
           r = await L.callLLM llmArgs      # think pre-closed → no rescue
@@ -132,15 +191,25 @@ callWithThinkRescue = (L, llmArgs) ->
         else
           await callWithThinkRescue L, llmArgs
       actuals[d.chapter_key] = stripText raw, steerText
-      console.log "[celarien_generate_ite] #{d.chapter_key} (#{d.class}/#{d.aperture}) chars=#{actuals[d.chapter_key].length}"
+      madeThisRun += 1
+      console.log "[celarien_generate_ite] generated #{d.chapter_key} (#{d.class}/#{d.aperture}) chars=#{actuals[d.chapter_key].length} — #{doneKeys().length}/#{totalGoal} total"
 
-    nMade = Object.keys(actuals).length
-    console.log "[celarien_generate_ite] generated #{nMade} of #{directives.length} chapters (max_chapters=#{maxCh})"
-    # Loud signal: we HAD directives but produced no text. That means every
-    # callLLM came back empty (model-load failure, OOM) or the run was
-    # killed mid-generation — exactly the "fails silently" case. Surface it.
-    if directives.length > 0 and nMade is 0
-      console.error "[celarien_generate_ite] ⚠️  generated 0 of #{directives.length} chapters — every generation produced empty text (model load / OOM / killed mid-run). Actuals is EMPTY; downstream audit will have nothing to check."
+    done = doneKeys().length
+    remaining = totalGoal - done
+    if madeThisRun is 0 and directives.length > 0 and done >= totalGoal
+      console.log "[celarien_generate_ite] arc COMPLETE — #{done}/#{totalGoal} chapters already generated; nothing to do."
+    else if remaining > 0
+      console.log "[celarien_generate_ite] this run: +#{madeThisRun} chapter(s); #{done}/#{totalGoal} total; #{remaining} remaining — re-fire the pipe to continue."
+    else
+      console.log "[celarien_generate_ite] this run: +#{madeThisRun} chapter(s); arc COMPLETE at #{done}/#{totalGoal}."
+    # Loud signal: we had work to do but produced nothing — every callLLM came
+    # back empty (model load / OOM / killed mid-run), the "fails silently" case.
+    if directives.length > 0 and done is 0
+      console.error "[celarien_generate_ite] ⚠️  0 chapters present after this run — generation produced empty text (model load / OOM / killed mid-run). Downstream audit will have nothing to check."
+    # Opt-in stop signal for the fused node's continuous loop: true once the arc
+    # is fully generated so the cooldown-relaunch halts instead of firing no-op
+    # runs. Only meaningful in the fused node (shared ui/* memo); harmless else.
+    try L.saveThis 'ui/loop_complete', (remaining <= 0) catch then null
     L.make 'celarien_chapter_actuals_json', actuals
     L.done()
     return

@@ -111,26 +111,25 @@ selectMovingLines = (opts) ->
   picks.sort (a, b) -> a - b                    # order: bottom_to_top
 
 # ── Weather (lower=sea, upper=sky; lepa_affinity) ──────────────────
-readWeather = (entry, casting) ->
-  t2e  = trigramEnergy casting
-  wr   = casting?.weather_reading ? {}
+# Canonical reading, shared with novel_arc_generator (which requires this
+# module). Optional precomputed `t2e` lets a per-chapter caller build the
+# trigram→energy map once per arc instead of once per chapter.
+readWeather = (entry, casting, t2e = null) ->
+  t2e   = trigramEnergy(casting) unless t2e?
+  clim  = casting?.weather_reading?.energy_climate ? {}
   lower = entry.trigrams.lower
   upper = entry.trigrams.upper
   seaEnergy = t2e[lower]
   skyEnergy = t2e[upper]
-  pure = seaEnergy is skyEnergy
-  clim = wr.energy_climate ? {}
 
   sea: { trigram: lower, energy: seaEnergy }
   sky: { trigram: upper, energy: skyEnergy }
-  pure: pure
+  pure: seaEnergy is skyEnergy
   # The sky climate is the named/visible one; its stressed dimensions
   # lead. On a pure climate sea == sky, so the union is just that set.
   stresses: Array.from new Set([].concat(
     (clim[skyEnergy]?.stresses ? []),
     (clim[seaEnergy]?.stresses ? [])))
-  gloss_sky: clim[skyEnergy]?.gloss ? null
-  gloss_sea: clim[seaEnergy]?.gloss ? null
 
 # ── Captain's axis (heaven-position; absent → moving-line CoG) ─────
 readCaptainAxis = (entry, casting, movingLines) ->

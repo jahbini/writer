@@ -1,3 +1,5 @@
+> **⚠ NOTE (2026-11-07 sweep):** file/line references to `ui_server.coffee` / `pipeline_runner.coffee` below predate the 2026-10-30 fused-node cutover (both files deleted; the behavior lives in `pipe_ui_runner.coffee` + `meta/ui.coffee` + `ui/project.coffee`). The FEATURE described is still live unless stated otherwise. Ports: `pipeline/GPT/ports.md`.
+
 # writer/ui/project.coffee — the plugin
 
 **Introduced**: 2026-10-08 as part of the UI unification cutover
@@ -11,7 +13,7 @@ when launched from `~/writer`.
   carrying 4 unique routes. No SSH divergence, no sticky-pipe chdir.
 - **Mini**: not yet launchd-managed. Launch manually with
   `cd ~/writer && coffee ~/pipeline/ui_server.coffee net`.
-  Serves 4311 (`portDefault`). Previously tested at 4401 side-by-side.
+  Serves 8100 (`portDefault`; plan: pipeline/GPT/ports.md).
 - **Old file**: `~/writer/ui_server.coffee` is still on disk pending
   deletion. No launcher references it after the cutover.
 
@@ -34,7 +36,7 @@ Verified: `~/claude_zone/test/stage_b_inventory_publish.coffee`.
 
 ```coffee
 preStartup   # none — writer has no sticky-pipe chdir
-portDefault  # 4311. Flipped to 4401 during side-by-side testing.
+portDefault  # 8100 (was 4311; plan: pipeline/GPT/ports.md).
 init(ctx)    # returns {routes: [...], augmentStatus}
 ```
 

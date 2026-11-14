@@ -36,3 +36,8 @@ novel_arc_generator:
     The convoy reaches home water with hulls still trading and the Amazons
     still aboard; the strait is crossed, not conceded, and the captain's
     reading held true where it counted.
+
+# Manuscript title for the stitched portfolio output (survives the include
+# merge because celarien_voyage.yaml's stitch block omits voyage_title).
+celarien_stitch_ite:
+  voyage_title: "The Grain Run"

@@ -39,10 +39,14 @@
   Report: `writer/GPT/story/celarien_status.md`.
 ###
 
-fs     = require 'fs'
 path   = require 'path'
-yaml   = require 'js-yaml'
 crypto = require 'crypto'
+
+# Canonical, tested I-Ching reading helpers (weather + captain axis).
+# Single-sourced here instead of inlined — this arc generator owns the
+# per-chapter draw and attaches the readings to each chapter; the DATA is
+# single-sourced in iching_casting.yaml and the LOGIC in situation_caster.
+sc = require path.join(__dirname, 'situation_caster.coffee')
 
 # ─── Determinism plumbing ──────────────────────────────────────────
 
@@ -128,50 +132,12 @@ flipLines = (binary, lines) ->
     chars[idx] = if chars[idx] is '0' then '1' else '0'
   chars.join('')
 
-# ─── LEPA weather + captain axis (from iching_casting.yaml blocks) ──
-# Canonical, tested implementation: writer/scripts/situation_caster.coffee
-# (readWeather / readCaptainAxis; probe 29/29). Inlined here because the
-# arc generator already OWNS the per-chapter draw — it attaches weather
-# and captain axis to each chapter without a second, divergent draw. The
-# DATA is single-sourced in iching_casting.yaml (lepa_affinity,
-# weather_reading, captain_axis); these fns just apply it. All internal/
-# diagnostic — Phase 3's directive builder strips it.
-
-trigramEnergyMap = (casting) ->
-  m = {}
-  for own energy, trigrams of (casting?.lepa_affinity ? {})
-    m[t] = energy for t in trigrams
-  m
-
-# lower trigram = the SEA (undercurrent), upper = the SKY (visible air).
-readWeather = (entry, casting, t2e) ->
-  clim = casting?.weather_reading?.energy_climate ? {}
-  lower = entry.trigrams.lower
-  upper = entry.trigrams.upper
-  seaE = t2e[lower]
-  skyE = t2e[upper]
-  sea: { trigram: lower, energy: seaE }
-  sky: { trigram: upper, energy: skyE }
-  pure: seaE is skyE
-  stresses: Array.from new Set([].concat(
-    (clim[skyE]?.stresses ? []), (clim[seaE]?.stresses ? [])))
-
-# heaven-position reading; heaven absent → moving-line centre of gravity.
-readCaptainAxis = (entry, casting, movingLines) ->
-  bhp = casting?.captain_axis?.by_heaven_position ? {}
-  ha  = casting?.captain_axis?.heaven_absent ? {}
-  hSky = entry.trigrams.upper is 'heaven'
-  hSea = entry.trigrams.lower is 'heaven'
-  return { axis: bhp.both, source: 'heaven_both' } if hSky and hSea
-  return { axis: bhp.sky,  source: 'heaven_sky' }  if hSky
-  return { axis: bhp.sea,  source: 'heaven_sea' }  if hSea
-  upper = (l for l in movingLines when l >= 4).length
-  lower = movingLines.length - upper
-  axis =
-    if upper > lower then ha.upper_majority
-    else if lower > upper then ha.lower_majority
-    else ha.balanced
-  { axis, source: 'moving_lines', upper_lines: upper, lower_lines: lower }
+# ─── LEPA weather + captain axis ────────────────────────────────────
+# Both readings come from situation_caster (required above as `sc`):
+# `sc.trigramEnergy` / `sc.readWeather` / `sc.readCaptainAxis`. The DATA
+# lives in iching_casting.yaml (lepa_affinity, weather_reading,
+# captain_axis). All internal/diagnostic — Phase 3's directive builder
+# strips it before any prose is rendered.
 
 # ─── Fortune curve ─────────────────────────────────────────────────
 # Mean-reverting draw + landward drift. FORTUNE_VALUES map palette
@@ -266,8 +232,8 @@ generateChapter = (idx, chapterClass, library, situations, binaryToId, baseSeed,
   # LEPA weather + captain axis off THIS chapter's drawn hexagram.
   # Only when casting carries the blocks (symlinked iching_casting.yaml);
   # absent casting → fields omitted, arc otherwise unchanged.
-  weather     = if casting? then readWeather(situation, casting, t2e) else null
-  captainAxis = if casting? then readCaptainAxis(situation, casting, linePositions) else null
+  weather     = if casting? then sc.readWeather(situation, casting, t2e) else null
+  captainAxis = if casting? then sc.readCaptainAxis(situation, casting, linePositions) else null
 
   chapterKey: "ch_" + String(idx).padStart(4, '0')
   record:
@@ -282,6 +248,69 @@ generateChapter = (idx, chapterClass, library, situations, binaryToId, baseSeed,
     fortune:   fortune
     passenger: passenger
     pool_draws: poolDraws
+
+# ─── 5-beat episode spine (voyage = one 30-min episode) ────────────
+# A FIXED dramatic arc, planned in one deterministic pass (honours the
+# no-inheritance rule: the through-line is PLANNED here, never inherited
+# from a prior chapter's generated text). Each beat still draws a hexagram
+# for TEXTURE (via its class family); the beat ROLE drives the directive.
+EPISODE_BEATS = [
+  {role: 'mission',    klass: 'port_trade',    name: 'Mission'}
+  {role: 'spark',      klass: 'crew_conflict', name: 'Spark'}
+  {role: 'reversal',   klass: 'pirates',       name: 'Reversal'}
+  {role: 'resolution', klass: 'crew_conflict', name: 'Resolution'}
+  {role: 'reception',  klass: 'port_trade',    name: 'Reception'}
+]
+
+# The captain's beat-2/4 foil — drawn ONCE per voyage from the non-captain
+# cast (seeded, deterministic). Carries the cast render so the directive can
+# name/describe the foil without leaking planner vocabulary.
+drawFoil = (library, baseSeed) ->
+  cast = library?.cast ? {}
+  usable = (k for own k, v of cast when k not in ['captain', 'passenger_slot'] and (v?.render? or v?.persona?))
+  # Prefer a CREW foil (an ongoing clash lands better with ship's company than
+  # a transient passenger); fall back to any non-captain if no crew is defined.
+  crew = (k for k in usable when String(cast[k]?.role ? '') is 'crew')
+  cand = if crew.length then crew else usable
+  return null unless cand.length
+  key = pickOne makePrng(seedFromString("#{baseSeed}:foil")), cand
+  { key: key, render: String(cast[key]?.render ? cast[key]?.persona ? '').trim() }
+
+# One deterministic pass authoring all 5 beats + the planned through-line.
+generateEpisodeArc = (library, situations, params, casting, baseSeed, binaryToId, t2e) ->
+  authorDescription = String(params.author_description ? '')
+  want        = String(params.want ? '').trim()
+  criterion   = String(params.success_criterion ? '').trim()
+  destination = String(params.destination ? '').trim()
+  objective   = String(params.objective ? '').trim()   # planned new-mission (carries through beats 3-5)
+  captainName = String(params.captain_name ? '').trim() # pin the captain so the name doesn't drift
+  foil        = drawFoil(library, baseSeed)
+
+  chapters = {}
+  for beat, i in EPISODE_BEATS
+    idx = i + 1
+    {chapterKey, record} = generateChapter(idx, beat.klass, library, situations, binaryToId, baseSeed, EPISODE_BEATS.length, casting, t2e)
+    record.beat = { index: idx, role: beat.role, name: beat.name }
+    chapters[chapterKey] = record
+
+  {
+    celarien_arc_version: '0.1-draft'
+    seed:
+      author_description: authorDescription
+      sha256_uint32:      baseSeed
+    chapter_count: EPISODE_BEATS.length
+    spine_mode:    'episode'
+    spine:
+      mode:        'episode'
+      want:         want
+      destination:  destination
+      objective:    objective
+      captain_name: captainName
+      foil:         foil
+      beats:       ({index: i + 1, role: b.role, name: b.name} for b, i in EPISODE_BEATS)
+    contract: { criterion: criterion }
+    chapters: chapters
+  }
 
 # ─── Assemble the whole arc ────────────────────────────────────────
 
@@ -299,8 +328,14 @@ generateArc = (library, situations, params = {}, casting = null) ->
 
   baseSeed = seedFromString authorDescription
   binaryToId = buildBinaryToId(situations)
+  t2e = if casting? then sc.trigramEnergy(casting) else {}
+
+  # Episode spine (the 5-beat 30-min arc) — a distinct mode. Classic mode
+  # (the per-chapter class cycle) is unchanged for non-episode voyages.
+  if String(params.spine_mode ? 'classic') is 'episode'
+    return generateEpisodeArc(library, situations, params, casting, baseSeed, binaryToId, t2e)
+
   classSequence = classSeqOverride ? defaultClassSequence(chapterCount, actCount)
-  t2e = if casting? then trigramEnergyMap(casting) else {}
 
   chapters = {}
   for chapterClass, i in classSequence
@@ -345,6 +380,12 @@ generateArc = (library, situations, params = {}, casting = null) ->
       # Authored human intent (spine.want / contract.criterion).
       want:               L.param('want', '')
       success_criterion:  L.param('success_criterion', '')
+      # Episode mode (the fixed 5-beat 30-min arc). 'classic' = the legacy
+      # per-chapter class cycle. Episode adds destination/objective + a drawn foil.
+      spine_mode:         L.param('spine_mode', 'classic')
+      destination:        L.param('destination', '')
+      objective:          L.param('objective', '')
+      captain_name:       L.param('captain_name', '')
 
     # Use L.theLowdown for meta-layer file reads — those aren't
     # producer-consumer artifacts and don't need needs-list
@@ -362,30 +403,12 @@ generateArc = (library, situations, params = {}, casting = null) ->
     L.done()
     return
 
-# ─── Standalone probe ──────────────────────────────────────────────
-#   coffee writer/scripts/novel_arc_generator.coffee ["author desc"] [chapter_count]
-# Runs generateArc with the given inputs and prints the resulting
-# arc as YAML. Two runs with the same inputs must produce
-# byte-identical output.
-
-if require.main is module
-  try
-    process.chdir '/Users/jahbini/writer'
-  catch _err
-    null
-
-  library = yaml.load fs.readFileSync('data/celarien_story_library.yaml', 'utf8')
-  situationsDoc = yaml.load fs.readFileSync('data/iching_situations.yaml', 'utf8')
-  situations = situationsDoc.situations
-  casting = yaml.load fs.readFileSync('data/iching_casting.yaml', 'utf8')
-
-  params =
-    author_description: process.argv[2] ? 'A Celarien voyage arc: standard demonstration seed.'
-    chapter_count:      Number(process.argv[3] ? 24)
-    act_count:          4
-
-  arc = generateArc(library, situations, params, casting)
-  process.stdout.write yaml.dump(arc, {noRefs: true, lineWidth: 100})
+# ─── Standalone verification ───────────────────────────────────────
+# This step does NO direct I/O: data comes in via L.theLowdown (memo
+# keys) in the action above, and the generator core is exported below as
+# pure functions. For a standalone dev probe that loads the real library
+# through the loader modules' fs-fallback (no fs/yaml in this file), see
+# ~/claude_zone/test/celarien_dedup_harness.coffee.
 
 # NOTE: use `exports.foo = ...` pattern (not `module.exports = {...}`)
 # because CoffeeScript's `@step = {desc, action}` at module top-level

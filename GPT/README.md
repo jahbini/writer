@@ -39,12 +39,12 @@ Rules:
   wiped by `npm install`. The project root — `BASE` — is the dir that
   contains that `node_modules/`. The runner resolves scripts as
   `[CWD, BASE, EXEC]/scripts/<ref>` and recipes as
-  `[BASE, EXEC]/config/<name>.yaml` (project shadows package). `ui_server`
+  `[BASE, EXEC]/config/<name>.yaml` (project shadows package). The serving layer
   mirrors this for its own asset lookups (`resolveUiAsset` adds the BASE
   tier, `PIPES_ROOT = BASE/pipes`).
 - The BASE shared set (committed unless noted): `config/` (project recipe
   overrides), `scripts/` (project-shared step scripts not bundled in the
-  package), `ui_server.coffee`, `ui/`, `merge_sqlite_dbs.coffee`, `bin/`,
+  package), `ui/`, `merge_sqlite_dbs.coffee`, `bin/`,
   `run-first.sh`, `package.json`, `.gitignore`, `GPT/`. Gitignored shared
   (regenerable but lives at BASE): `.venv/`, `build/` (shared model),
   `node_modules/`.
@@ -124,7 +124,7 @@ Rules:
 - The UI should not poll every 2 seconds all the time; it polls
   continuously while EITHER a pipeline run OR a merge job is active, and
   stops otherwise so the user can edit fields without the UI yanking
-  values back from disk (see `GPT/ui/ui_server.md` for the full polling
+  values back from disk (see `GPT/ui/ui_server.md` — historical doc; the polling
   gate rule).
 
 ## Suggested use

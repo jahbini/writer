@@ -5,6 +5,101 @@ silent fixes to data files or recipes. Each phase reports and stops.
 
 ---
 
+## 2026-11-04 — incremental/resumable chapter generation (jahbini directive)
+
+jahbini (final buyer of the text) clarified the intended architecture: the
+voyage recipe runs on the **writer** to produce SPECIFICATIONS (draw +
+directive); the puppeteer fans those to pipes in state=`graduated`, each of
+which GENERATES the chapter text and is JUDGED FOR "JIM'S VOICE". Key
+requirement: **do not generate all 24 chapters in one MLX generation.**
+
+First slice delivered — chunked, resumable per-pipe generation (text out NOW):
+- `celarien_generate_ite` rewritten: each run reads the already-written
+  `out/celarien_chapter_actuals.yaml`, generates the next `chapters_per_run`
+  (default 1) ungenerated chapters, merges, reports remaining. `max_chapters`
+  is now the TOTAL cap across runs. The pipe is re-fired until the arc is
+  complete (resumable after a crash; one bounded MLX call per run).
+- `celarien_audit_ite` made incremental to match (reuses prior verdicts via
+  new `priorByKey` arg; only judges newly generated chapters).
+- `celarien_voyage.yaml` generate defaults: `chapters_per_run: 1`,
+  `max_chapters: 24` (was `max_chapters: 3`).
+- PROVEN on the laptop Qwen3-0.6B pipe, puppeteer-simulated: firing grain_run
+  three times grew actuals 3→4→5→6, one chapter per fire; audit judged only
+  the new chapter each time (1–6 verdicts, 7–24 skeletons). Laptop-only; mini
+  unreachable 2026-11-04 → see ~/claude_zone/SYNC_PENDING.md.
+
+STILL TO BUILD (the rest of the architecture): split the voyage into spec-only
+(stop at directives/filled_arc) + a per-pipe generate recipe (restore
+`celarien_run.yaml` from git); wire Jim's-voice judging (sat_story_ite / voice
+tournament) per generated chapter; revive the fan-out orchestrator
+(`celarien_fanout_ite`) to target state=`graduated` pipes.
+
+---
+
+## 2026-11-04 — chain cleanup (code only; no data/recipe-content changes)
+
+Pure simplification of the voyage chain, output-preserving. No library,
+iching, lepa, or voyage-recipe CONTENT touched; gates unchanged.
+
+- **Weather/captain-axis logic single-sourced.** `novel_arc_generator`
+  had INLINED copies of `trigramEnergy` / `readWeather` / `readCaptainAxis`
+  (duplicating the "canonical" `situation_caster.coffee`). Deleted the
+  inlined copies; `novel_arc_generator` now `require`s `situation_caster`
+  and calls `sc.trigramEnergy|readWeather|readCaptainAxis`. Removed the
+  unused `gloss_sky`/`gloss_sea` fields from `situation_caster`'s
+  `readWeather` (dead output — 0 consumers repo-wide) and gave it an
+  optional precomputed-`t2e` arg so the per-arc caller keeps its
+  once-per-arc map. Net: ~45 duplicated lines gone, one home for the logic.
+  VERIFIED byte-identical: 24-chapter `celarien_arc.yaml` AND
+  `celarien_directives.jsonl` diff-clean vs pre-change baseline;
+  `situation_caster_probe` 29/29; compiles + runs on laptop + mini.
+- **Dead fanout-era recipes removed** (laptop + mini): `config/celarien_run.yaml`,
+  `config/celarien_gen_only.yaml`, `override/celarien_run.yaml`. These were
+  the peer-side split from the retired puppeteer fan-out model (superseded
+  by the self-contained `celarien_voyage.yaml` on 2026-11-03). NOTE: the
+  orphaned puppeteer `celarien_fanout_ite.coffee` still names `celarien_run`
+  as its target recipe — if a writer-arc eval fan-out is ever revived, that
+  recipe comes back from git, not from scratch. Git-tracked deletions
+  (reversible); index untouched (jahbini owns staging/commits).
+- **Minor hygiene:** dropped the unused `path` require in
+  `celarien_directive_ite`; rewrote `celarien_generate_ite`'s stale
+  directives-load comment (it described the deleted `celarien_run` fanout
+  wiring) to describe the actual self-contained-voyage behavior. The
+  dual load path (file-first via meta, then in-run artifact) was LEFT intact
+  — it is battle-tested defensive code (the 2026-10-26 jsonl char-split fix)
+  and is not "directive assembly".
+
+### fs/js-yaml purge from the step scripts (jahbini correction, same day)
+
+jahbini flagged that step scripts in recipes must NOT `require 'fs'` /
+`require 'js-yaml'` — the memo-meta layer is the ONLY I/O + scheduling
+plane (CONVENTIONS.md "`fs` stinginess" / "no direct I/O of any kind").
+The violation was in the INLINE `require.main is module` standalone-probe
+blocks of `novel_arc_generator` and `celarien_directive_ite` (they did
+`yaml.load fs.readFileSync(...)`), plus three dead `fs`/`path`/`yaml`
+requires in `celarien_audit_ite`. The step `action`s themselves were
+already clean (data via `L.theLowdown` memo keys; arc via `L.need`).
+
+- Removed the inline probe blocks and the `fs`/`js-yaml` requires from
+  `novel_arc_generator` + `celarien_directive_ite`; removed the 3 unused
+  requires from `celarien_audit_ite`. `celarien_generate_ite` was already
+  clean. `novel_arc_generator` keeps `path` (sibling require of
+  `situation_caster`, the established writer loader-module pattern) and
+  `crypto` (pure seed hashing — not I/O).
+- Standalone verification now lives OUTSIDE the recipe scripts, matching
+  the `test/situation_caster_probe.coffee` pattern: a dev harness
+  `~/claude_zone/test/celarien_dedup_harness.coffee` loads real data
+  through the loader modules' fs-fallback (`iching.loadAll null` /
+  `lepa.loadFramework null`) and drives the exported pure `generateArc` /
+  `fillArc`. PROVED the step logic is unchanged: 24-chapter arc AND
+  3-chapter directive sample byte-identical to the pre-purge baseline.
+- Grep confirms zero real `fs`/`js-yaml` references across all five chain
+  scripts; all compile on laptop + mini; synced.
+
+Open from the 2026-11-03 entry still stands (writer-side authoring UI unbuilt).
+
+---
+
 ## 2026-11-03 — VOYAGE relocated writer-side; spine.want/contract.criterion WIRED
 
 Supersedes the old puppeteer-centric placement. Voyage is now a **writer**
@@ -599,7 +694,7 @@ so peer step keys stay identical to puppeteer's.
 ### Panel migration
 
 Old writer-side celarien_setup panel (added 2026-09-20 morning)
-REMOVED. The panel now lives on the puppeteer UI at port 4311.
+REMOVED. The panel now lives on the puppeteer UI (port per pipeline/GPT/ports.md — 8000).
 
 Endpoints on puppeteer:
 - `GET  /api/celarien_setup`              — reads params/celarien_setup.yaml
@@ -698,7 +793,7 @@ pipe):
    `<pipe>/params/celarien_setup.yaml`.)
 2. Launch via the puppeteer's ad-hoc launch endpoint:
 
-       curl -X POST http://localhost:4311/api/launch_recipe \
+       curl -X POST http://localhost:8000/api/launch_recipe \
          -H 'Content-Type: application/json' \
          -d '{"pipe":"<pipe-name>","recipe":"celarien"}'
 

@@ -1,3 +1,5 @@
+> **NOTE (2026-11-07 sweep):** since the 2026-10-30 cutover the runner + UI are ONE fused node (`pipe_ui_runner.coffee` + `meta/ui.coffee` from @jahbini/pipeline); `pipeline_runner.coffee`/`ui_server.coffee` below are the pre-cutover names. Concepts (DAG, overrides, pipes layout) unchanged. Ports: `pipeline/GPT/ports.md`.
+
 # Pipeline Runner — Universal Starting Point
 
 The `pipeline_runner` architecture in this repo is **the default starting
@@ -54,7 +56,7 @@ The substrate (the parts that should *not* change per project):
   - per-user `override.<user>.yaml` (publicist uses this; writeStory does not yet)
   - recipe-scoped `override/<recipe>.yaml`
   - UI-driven `state/ui-control.json` → materialized to `control_override.yaml` at launch
-- **Pipe-local UI** (`ui_server.coffee` + `ui/index.html`):
+- **Pipe-local UI** (the fused node's `meta/ui` + `ui/index.html`):
   - left column: Pipeline Death, Outputs, Diary Files, Steps, Latest Err, Latest Log
   - right column: Pipe, Run, Recipe And Overrides controls
   - recipe-discovered form fields via `UI_checkbox` / `UI_dropdown` /
@@ -127,8 +129,8 @@ shape is:
 
 ```
 new_project/
-  pipeline_runner.coffee        # copy from writeStory/publicist
-  ui_server.coffee              # copy
+  # (2026-11-07: do NOT copy runner/UI files — depend on @jahbini/pipeline
+  #  and launch pipe_ui_runner.coffee; ui_server/pipeline_runner are gone)
   ui/index.html                 # copy (includes today's collapsibles +
                                 #  fullscreen pane expand + merge polling)
   config/<recipe>.yaml          # the new recipe(s)
@@ -146,8 +148,6 @@ new_project/
 A new "agent" / "_ite" recipe is added by:
 1. dropping a YAML under `config/`
 2. dropping its step scripts wherever the YAML's `run:` paths resolve
-3. listing the recipe name in the UI's `pipelines: [...]` array in
-   `ui_server.coffee` (writeStory) or the equivalent place
 
 ---
 
@@ -155,7 +155,7 @@ A new "agent" / "_ite" recipe is added by:
 
 When working on this codebase, mentally separate:
 
-- **Framework orbit** — `pipeline_runner.coffee`, `ui_server.coffee`,
+- **Framework orbit** — the fused node (`pipe_ui_runner.coffee`, `meta/ui.coffee`),
   `ui/index.html`, the memo machinery, the override resolver, the SQLite
   helpers. Changes here are 🌐 branch-portable AND project-portable;
   any improvement should be considered for both writeStory and publicist

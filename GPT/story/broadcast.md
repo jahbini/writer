@@ -20,7 +20,7 @@ writer pipe, per the punctuation-model assignment in
    for headline + epilogue, live-preview per platform, "Queue for
    publishing" button.
 6. **Puppeteer UI panel** (Broadcast Review) at
-   http://localhost:4300 lists every broadcast run across writer
+   the puppeteer UI (port 8000, pipeline/GPT/ports.md) lists every broadcast run across writer
    pipes and links to the review page.
 7. **Human picks winners** and hits Queue. Choice appends to
    `~/puppeteer/state/broadcast_queue.jsonl` — one row per queued
@@ -35,7 +35,7 @@ writer pipe, per the punctuation-model assignment in
   candidates at spread temperatures. Emits three JSON artifacts
   (`broadcast_headlines_jsonl`, `broadcast_epilogues_jsonl`,
   `broadcast_bundle_json`) and the review HTML.
-- `puppeteer/ui_server.coffee` — `/api/broadcast_bundles` (list),
+- puppeteer plugin (`ui/project.coffee`) — `/api/broadcast_bundles` (list),
   `/broadcast_review/<pipe>/<file>` (static serve),
   `/api/broadcast_pick` (queue-append).
 - `puppeteer/ui/index.html` — Broadcast Review panel calling those

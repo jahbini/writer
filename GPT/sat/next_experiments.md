@@ -1,3 +1,5 @@
+> **⚠ NOTE (2026-11-07 sweep):** file/line references to `ui_server.coffee` / `pipeline_runner.coffee` below predate the 2026-10-30 fused-node cutover (both files deleted; the behavior lives in `pipe_ui_runner.coffee` + `meta/ui.coffee` + `ui/project.coffee`). The FEATURE described is still live unless stated otherwise. Ports: `pipeline/GPT/ports.md`.
+
 # Next-session plan (handoff 2026-09-29 → 2026-09-30)
 
 ## PICK UP HERE IN THE MORNING (2026-09-30)
@@ -101,7 +103,7 @@ Ask user whether to apply teasers, anchors, or both before writing.
 
 **Sanity check the daemon** on wake:
 ```
-ssh theaiguy@mac-mini.local 'curl -sS http://localhost:4300/api/status | jq ".pipe.current, .workspace"'
+ssh theaiguy@mac-mini.local 'curl -sS http://localhost:8000/api/status | jq ".pipe.current, .workspace"'
 ```
 Should show whichever pipe was active last, or `null` if sticky pointer got cleared.
 
@@ -137,7 +139,7 @@ Neither is done. Do this FIRST tomorrow before user retries a spine run — they
 - The four clauses per kind read as concrete: e.g. spystory catch — *"because the gauze is from a hospital in Van used to bury a dead man, the protagonist lands quietly"*.
 
 **When user retries the puppeteer Run in the morning:**
-1. Open <http://mac-mini.local:4300>. Confirm pipe.current = "spines".
+1. Open <http://mac-mini.local:8000>. Confirm pipe.current = "spines".
 2. Pick recipe from dropdown (spine_diary/story/spystory/voyage).
 3. Fill brief / constraints / slug. **Save immediately before doing anything else** (bug above).
 4. Kick Run. Wait ~20-80s. Output in `pipes/spines/out/spine_<kind>.txt` and copy at `~/writer/data/spines/<slug>_<kind>.txt`.
@@ -150,7 +152,7 @@ Neither is done. Do this FIRST tomorrow before user retries a spine run — they
 
 **Puppeteer runs on the mini now.** All 9 migration steps done + writer-pipe mutex wiring + SSH-bypass rewrite of every panel data-fetch. See `~/puppeteer/RETIRED_2026-09-25.md` for the full layout.
 
-**New URL**: <http://mac-mini.local:4300> (was `http://127.0.0.1:4300` on laptop). Reachable from any LAN browser.
+**New URL**: <http://mac-mini.local:8000> (was `http://127.0.0.1:4300` on laptop). Reachable from any LAN browser.
 
 **Panel refresh times post-migration:**
 | endpoint | before | after |
@@ -230,7 +232,7 @@ Log at `mini:/tmp/kag_ab_4binstruct.log`. Rows also visible in the SAT Grades pa
 2. **Extend `~/bin/sync-to-mini.sh`** to include `~/puppeteer` (currently syncs `~/pipeline` only). Adds ~15 lines. Includes `config/`, `scripts/`, `ui/`, `panels/`, `meta/` — NOT `state/`, NOT `logs/`, NOT `runtime.sqlite`, NOT `tournaments/`. State is authoritative on mini going forward.
 3. **On the mini**: `mkdir ~/puppeteer/{state,logs,tournaments,params}`; install node deps; symlink `~/puppeteer/node_modules/@jahbini/pipeline` → `~/pipeline` (same trick as laptop).
 4. **Freeze current state**: one-time copy from laptop to mini of `runtime.sqlite` (helper_training_examples with the reason-field rewrites + KAG annotations), `state/pipe_states.json`, `state/sat_history.jsonl`, `state/broadcast_queue.jsonl`, `tournaments/2026-09-23_0557/` (judged), `params/celarien_setup.yaml`. This is the "here's where the puppeteer left off" snapshot.
-5. **Bind mini's puppeteer ui_server to `0.0.0.0:4300`** so it's reachable from any LAN browser. Open port on mini's firewall. IPv4/IPv6 localhost gotcha goes away because the LAN address IS the address.
+5. **Bind mini's puppeteer ui_server to `0.0.0.0:8000`** so it's reachable from any LAN browser. Open port on mini's firewall. IPv4/IPv6 localhost gotcha goes away because the LAN address IS the address.
 6. **`launchctl` daemon on mini** to keep the ui_server + pipeline_runner running at login (no manual restart on reboot).
 7. **Retire the laptop's puppeteer** — leave the code on the laptop for dev; just don't run the ui_server there. `~/claude_zone/test/` scripts stay on laptop (they're dev-time; they SSH into mini via the puppeteer API just like a browser would).
 8. **Upgrade the helper model** from Qwen3-1.7B to Qwen3-4B-Instruct-2507. Same MLX device the writer pipes use; the serialized-GPU rule makes it safe. Better scheduling decisions, better grading, richer KAG reasoning. Set `HELPER_LLM_MODEL_DIR=/Users/theaiguy/models/Qwen/Qwen3-4B-Instruct-2507-mlx4` in the puppeteer launchd job.
@@ -294,7 +296,7 @@ Note: **4b-instruct-2507 dropped from previous 4W-1L to 3W-4L** now that matches
 - **Winner selection: RMS(R, W, C)** instead of sum. Sum-of-squares is compared (monotonic with RMS, saves the sqrt); RMS shown to 2 decimals in display + as `human_rms` in history. RMS rewards excelling on one axis over blandly-good on all three.
 - **Carry-forward within a spine**: when a pipe wins a round, its (R, W, C) values become the STARTING values for its next round in that spine. Same text should get the same starting evaluation. Scoped per-spine; different spines start fresh at 5/5/5.
 - **No failure alerts**: judge button reloads unconditionally. If you pressed it, it was judged.
-- **URL gotcha**: puppeteer ui_server binds IPv4-only. Use `http://127.0.0.1:4300/...` not `localhost` (browsers try `::1` first and can 404).
+- **URL gotcha**: the puppeteer node binds IPv4-only. Use `http://127.0.0.1:4300/...` not `localhost` (browsers try `::1` first and can 404).
 
 ## UI/render files touched today
 
@@ -333,7 +335,7 @@ A voice tournament using the SAT-2 tuned params **is complete and awaiting human
 
 - **Tournament id**: `2026-09-23_0557`
 - **Location**: `~/puppeteer/tournaments/2026-09-23_0557/`
-- **URL for judging**: **http://127.0.0.1:4300/tournament/2026-09-23_0557/index.html** (use 127.0.0.1 NOT `localhost` — puppeteer ui_server binds IPv4-only; Safari resolves localhost to IPv6 and fails)
+- **URL for judging**: **http://127.0.0.1:8000/tournament/2026-09-23_0557/index.html** (use 127.0.0.1 NOT `localhost` — the puppeteer node binds IPv4-only; Safari resolves localhost to IPv6 and fails)
 - **What to do**: open the three spine pages (susannas_song / bouncy_boom / serf_insults_queen), rate each pipe on Richness + Wit sliders (0-10), click Judge. Votes go to `~/puppeteer/state/sat_history.jsonl` and unlock the tournament tally in the fleet panel.
 - **Fresh matchup**: this is the FIRST tournament where all 4 contestants have `sat_complete=true`. Every match will count toward each pipe's `NW-ML` record in the peer_pipes panel.
 
@@ -406,7 +408,7 @@ Imports as `require '/Users/jahbini/puppeteer/scripts/peer_utils'`. Any new driv
 
 ## Morning first-steps
 
-1. Judge the tournament: http://127.0.0.1:4300/tournament/2026-09-23_0557/index.html — three spine pages, 4 pipes each, sliders + judge buttons.
+1. Judge the tournament: http://127.0.0.1:8000/tournament/2026-09-23_0557/index.html — three spine pages, 4 pipes each, sliders + judge buttons.
 2. After judging, check the fleet panel: each pipe should show a fresh `NW-ML` record in its activity cell.
 3. Decide: does the tuned tournament outcome differ from the previous ones (`~/puppeteer/tournaments/2026-09-21_*`)? Same winner (4b-instruct-2507) or has the SAT-tuning shifted the ranking?
 4. If A/B on the 7 canonicals matters this morning: guard-augmented prefill is loaded, score is 5/7 canonicals + 4/4 live. Fix #6 by adding Metal-timeout signature specificity to hospitalize's guard; fix #11 by softening launch's guard.

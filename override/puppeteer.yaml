@@ -9,4 +9,4 @@
 # Read by ui_server at boot for `role` + `ui_port`.
 puppeteer:
   role: puppet
-  ui_port: 4311
+  ui_port: 8100

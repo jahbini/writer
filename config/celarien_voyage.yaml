@@ -48,6 +48,14 @@ artifacts:
     target: out/celarien_chapter_actuals.yaml
   celarien_audit_json:
     target: out/celarien_audit.yaml
+  celarien_manuscript_md:
+    target: out/celarien_manuscript.md
+  # Email destination (meta/mail.coffee). The target recipient is the
+  # placeholder "skip" — meta/mail no-ops unless the payload carries a real
+  # `to` (celarien_stitch_ite supplies it from email_to, only when the arc is
+  # complete). Set email_to in writer/override/<voyage>.yaml to enable.
+  celarien_manuscript_mail:
+    target: "mail{skip}"
 
 # =====================================================================
 # Steps (strictly linear).
@@ -80,9 +88,22 @@ celarien_generate_ite:
   quantized_model_dir: ${run.quantized_dir}
   temperature: 0.85
   top_p: 0.9
-  max_tokens: 1500
-  # Bounded by default; raise per voyage in override once cost is known.
-  max_chapters: 3
+  # Headroom for a whole chapter in ONE call (non-thinking instruct models
+  # now keep their full first-call output — see celarien_generate_ite's
+  # think-rescue guard; 2026-11-05).
+  max_tokens: 2048
+  # Incremental generation — the writer pipe completes the book ONE bounded MLX
+  # generation at a time (never 24-in-one-process). chapters_per_run = new
+  # chapters per run (1); max_chapters = TOTAL cap across runs (the whole arc).
+  # Re-fire the pipe (puppeteer / scheduler) until the arc is complete; it
+  # resumes from out/celarien_chapter_actuals.yaml.
+  chapters_per_run: 1
+  max_chapters: 24
+  # Run-panel field: type a chapter to force-rewrite it on the next run —
+  # "ch_0012", a bare "12", or a comma list ("ch_0003, ch_0012"). Empty = none.
+  # The named chapters are dropped from the resumed set and regenerated (fresh
+  # sample). Leave empty for normal resume.
+  regen_chapters: ['UI_textarea', '']
   # use_lepa_steer default OFF (byte-identical baseline). Set true in
   # writer/override/<voyage>.yaml to activate the spine's LEPA steer.
 
@@ -94,3 +115,25 @@ celarien_audit_ite:
   use_celarien_arc: true
   grader_model_dir:    ${run.quantized_dir}
   quantized_model_dir: ${run.quantized_dir}
+
+# Stitch the generated chapters into one reader-facing manuscript and add it
+# to the portfolio (out/celarien_manuscript.md → visible in the pipe's Outputs
+# panel). Pure, no LLM; idempotent, so it just reflects whatever chapters are
+# present — grows with the incremental one-chapter-per-run loop.
+celarien_stitch_ite:
+  run: celarien_stitch_ite.coffee
+  depends_on: [celarien_audit_ite]
+  needs: [celarien_filled_arc_json, celarien_chapter_actuals_json]
+  makes: [celarien_manuscript_md, celarien_manuscript_mail]
+  use_celarien_arc: true
+  # Email the finished manuscript (once, on arc completion) to this address via
+  # the meta/mail destination — default ON for ALL voyages. Blank it in a pipe's
+  # override/<voyage>.yaml to opt a pipe out.
+  email_to: jahbini@celarien.com
+  # Provenance stamped into the email + manuscript footer (interpolated from the
+  # pipe's run block). adapter_note is set per-voyage when a LoRA is used.
+  model_name: ${run.model}
+  model_dir:  ${run.quantized_dir}
+  adapter_note: ''
+  # voyage_title / pipe_label are per-voyage — set in writer/config/<voyage>.yaml
+  # or writer/override/<voyage>.yaml. Defaults are generic.

@@ -1,0 +1,35 @@
+# =====================================================================
+#   celarien_stitch.yaml — standalone manuscript assembler
+# =====================================================================
+#
+#   Builds out/celarien_manuscript.md from a pipe that ALREADY has a
+#   generated voyage in its portfolio — no draw, no LLM, no regeneration.
+#   Reads the existing out/ artifacts as source-only inputs and runs the
+#   single stitch step. Use this to (re)build the manuscript on a pipe that
+#   finished generation under celarien_voyage/grain_run/etc.
+#
+#   Run:  control_override pipeline: celarien_stitch
+#   (celarien_voyage already runs this step automatically after the audit;
+#   this standalone recipe is for pipes whose chapters predate that wiring.)
+
+run:
+  output_dir: out
+  data_dir:   data
+
+artifacts:
+  celarien_filled_arc_json:
+    source: out/celarien_filled_arc.yaml
+  celarien_chapter_actuals_json:
+    source: out/celarien_chapter_actuals.yaml
+  celarien_manuscript_md:
+    target: out/celarien_manuscript.md
+
+celarien_stitch_ite:
+  run: celarien_stitch_ite.coffee
+  depends_on: []
+  needs: [celarien_filled_arc_json, celarien_chapter_actuals_json]
+  makes: [celarien_manuscript_md]
+  use_celarien_arc: true
+  voyage_title: "A Celarien Voyage"
+  # Set pipe_label / voyage_title via control_override.ui_values or
+  # writer/override/celarien_stitch.yaml for provenance in the manuscript.

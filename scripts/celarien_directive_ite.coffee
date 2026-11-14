@@ -36,10 +36,6 @@
   Report: writer/GPT/story/celarien_status.md.
 ###
 
-fs   = require 'fs'
-path = require 'path'
-yaml = require 'js-yaml'
-
 # ─── Situation lookup helpers ──────────────────────────────────────
 
 buildSituationIndex = (situations) ->
@@ -305,8 +301,63 @@ renderFortune = (fortuneKey) ->
 
 # ─── Whole-arc assembly ────────────────────────────────────────────
 
+# ─── 5-beat episode directive (voyage = one 30-min episode) ────────
+# When the arc is planned in episode mode, each chapter's directive LEADS
+# with its beat job + the planned through-line (destination / foil / new
+# objective — all planned in the arc, not inherited from prior prose), then
+# the hexagram draw as texture. This is what turns 5 beats into a STORY.
+EPISODE_DOCTRINE = "Chapter-local colour is welcome, but honour this chapter's job in the arc — do not wander off it."
+
+foilLabel = (foil) ->
+  switch foil?.key
+    when 'amazons' then 'the Amazon archers aboard'
+    when 'athlete' then 'the athlete passenger'
+    else (foil?.key ? 'a member of the ship\'s company')
+
+buildEpisodeDirective = (chapter, arc, library, situationIndex) ->
+  spine = arc?.spine ? {}
+  dest  = String(spine.destination ? '').trim()
+  destP = if dest.length then dest else 'the appointed port'
+  want  = String(spine.want ? '').trim()
+  obj   = String(spine.objective ? '').trim()
+  fname = foilLabel(spine.foil)
+  frend = String(spine.foil?.render ? '').trim()
+  cname = String(spine.captain_name ? '').trim()
+  cap   = if cname.length then "Captain #{cname}" else 'the captain'
+  role  = chapter?.beat?.role ? 'mission'
+  situation = situationIndex.get(chapter.internal?.situation)
+  poolPicks = renderPoolPicks(chapter.pool_draws, library?.pools ? {})
+  # The new mission (objective) is PLANNED, so beats 3-5 all name the same one —
+  # that is how the rescue carries through to the end instead of evaporating.
+  objClause = if obj.length then obj else "a rescue that must now be carried on to #{destP}"
+
+  lead = switch role
+    when 'mission'
+      "OPENING CHAPTER — set the mission and SET OUT (do not arrive this chapter). #{cap} takes the ship toward #{destP}." +
+      (if want.length then " What he wants: #{want}" else "") +
+      " Show #{cap} in command — his orders, his wishes, how he runs ship and crew — and establish #{destP} as the goal the voyage is still sailing toward."
+    when 'spark'
+      "A personality clash between #{cap} and #{fname}#{if frend.length then " (#{frend})" else ''}. Start small and human — a petty offence, a grievance, a quarrel over a drink — and let it build across the chapter into an outward blow: a pirate attack by the chapter's end."
+    when 'reversal'
+      "THE TURN. The pirate attack and its fallout throw the mission into doubt and force a new, urgent one: #{objClause}. After this chapter #{cap} can no longer simply proceed to #{destP} as before — the voyage now serves this new objective."
+    when 'resolution'
+      "Resolve the clash between #{cap} and #{fname} — bring the earlier friction to a head and settle it through the shared danger. AND keep the new mission alive and advancing: #{objClause}. End with the ship committed to carrying it through."
+    when 'reception'
+      "FINAL CHAPTER — the arrival at #{destP}. Pay off the new mission (#{objClause}) and render the reception: how #{cap}, #{fname}, and the crew are received, and how the voyage lands. Close the episode."
+    else
+      "Advance the voyage toward #{destP}."
+
+  parts = [EPISODE_DOCTRINE, "This chapter's job: #{lead}"]
+  parts.push "Atmosphere you may draw on: #{renderSituation(situation)}" if situation? and renderSituation(situation).length
+  parts.push "Scenes to reach for: " + poolPicks.scenes.join(' | ') if poolPicks.scenes?.length
+  # The reception beat is the finale — it lands on arrival, not on the landward
+  # fortune curve (whose "next chapter" phrasing is meaningless at the close).
+  parts.push "How this chapter should land: #{renderFortune(chapter.fortune)}" if chapter.fortune? and role isnt 'reception'
+  parts.join('\n\n')
+
 fillArc = (arc, library, situations, dims = null, climate = null) ->
   situationIndex = buildSituationIndex(situations)
+  episode = String(arc?.spine?.mode ? '') is 'episode'
   chapterKeys = Object.keys(arc?.chapters ? {}).sort()
   # Authored throughline carried on the arc by novel_arc_generator. One want /
   # one criterion for the whole voyage (the spread's spine.want / contract.criterion
@@ -319,8 +370,12 @@ fillArc = (arc, library, situations, dims = null, climate = null) ->
   for chapterKey in chapterKeys
     chapter = arc.chapters[chapterKey]
     {spread, directive, steer} = fillChapter(chapter, prevChapter, library, situationIndex, dims, climate, voyageWant, voyageCriterion)
+    # Episode mode: the beat-led directive replaces the classic spread prose.
+    # The spread is still computed above so the audit has success/tip to grade.
+    directive = buildEpisodeDirective(chapter, arc, library, situationIndex) if episode
     filledChapters[chapterKey] = Object.assign({}, chapter, {spread: spread})
     entry = {chapter_key: chapterKey, class: chapter.class, aperture: chapter.aperture, directive: directive}
+    entry.beat = chapter.beat if chapter.beat?
     entry.steer = steer if steer and steer.length
     directives.push entry
     prevChapter = chapter
@@ -370,35 +425,10 @@ exports.renderPoolPicks     = renderPoolPicks
 exports.buildSituationIndex = buildSituationIndex
 exports.renderFortune       = renderFortune
 
-# ─── Standalone probe ──────────────────────────────────────────────
-# coffee writer/scripts/celarien_directive_ite.coffee ["author desc"] [chapter_count]
-#
-# Chains Phase 2 (novel_arc_generator.generateArc) → Phase 3
-# (fillArc), then prints the FIRST chapter's directive so the human
-# can eyeball the render-safe output.
-if require.main is module
-  try
-    process.chdir '/Users/jahbini/writer'
-  catch _err
-    null
-
-  {generateArc} = require './novel_arc_generator'
-  library = yaml.load fs.readFileSync('data/celarien_story_library.yaml', 'utf8')
-  situations = (yaml.load fs.readFileSync('data/iching_situations.yaml', 'utf8')).situations
-  casting = yaml.load fs.readFileSync('data/iching_casting.yaml', 'utf8')
-  dims    = (yaml.load fs.readFileSync('data/lepa_framework.yaml', 'utf8')).dimensions
-  climate = casting.weather_reading?.energy_climate
-
-  params =
-    author_description: process.argv[2] ? 'A Celarien voyage arc: standard demonstration seed.'
-    chapter_count:      Number(process.argv[3] ? 24)
-    act_count:          4
-
-  arc = generateArc(library, situations, params, casting)
-  {filledArc, directives} = fillArc(arc, library, situations, dims, climate)
-
-  # Emit the first three chapters' directives + steer to stdout as YAML.
-  sample = {}
-  for d, i in directives when i < 3
-    sample[d.chapter_key] = { class: d.class, aperture: d.aperture, steer: d.steer, directive: d.directive }
-  process.stdout.write yaml.dump(sample, {noRefs: true, lineWidth: 100})
+# ─── Standalone verification ───────────────────────────────────────
+# This step does NO direct I/O: the arc arrives via L.need and the data
+# files via L.theLowdown (memo keys) in the action above; fillArc/
+# fillChapter are exported as pure functions. For a standalone dev probe
+# that chains generateArc → fillArc with data loaded through the loader
+# modules' fs-fallback (no fs/yaml in this file), see
+# ~/claude_zone/test/celarien_dedup_harness.coffee.
