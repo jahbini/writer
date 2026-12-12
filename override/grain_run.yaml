@@ -4,4 +4,42 @@
 # facts in the writer pipe's own override.yaml (run.loraLand /
 # run.quantized_dir). Put per-voyage tuning here, e.g.:
 #   celarien_generate_ite: {max_chapters: 24, use_lepa_steer: true}
+#
+# Per-chapter overrides (nov_16) — steer ONE chapter without re-rolling the
+# draw: other chapters stay byte-identical; derived fields (derived situation,
+# weather, captain axis) re-derive automatically; what you set explicitly is
+# never re-derived; each touched field is marked override/cascade (with the
+# generated value kept) in out/celarien_arc.yaml's provenance block. Example:
+#   novel_arc_generator:
+#     chapter_overrides:
+#       ch_0003:
+#         class: pirates           # re-draws the chapter under this class
+#         situation: 21            # hexagram id (internal.situation)
+#         moving_lines: [2, 4, 6]  # internal.moving_lines
+#         want: >-                 # RENDERED per-chapter want — clean prose
+#           ...
+#         success_criterion: >-    # RENDERED + audited for this chapter
+#           ...
+#
+# Review gate (nov_16): hold generation while you steer the arc. With
+#   run:
+#     review_gate: true
+# every run stops BEFORE any chapter is generated: the effective arc +
+# directives land in out/ (celarien_arc.yaml, celarien_filled_arc.yaml,
+# celarien_directives.jsonl; gate status in out/celarien_review.yaml), and
+# the arc step arms restart_here on itself — so each re-run re-draws from
+# THIS file's current chapter_overrides and stops at the gate again. Set
+# review_gate: false (or remove it) to release generation on the next run.
+#
+# Acceptance (nov_16): freeze what is good.
+#   run:
+#     accepted_chapters: [ch_0003, 7]   # bare chapter numbers ok
+#     voyage_accepted: true             # whole voyage: freeze ALL + promote
+# An accepted chapter keeps its arc record, directive, and generated text
+# verbatim on every later run (regen_chapters on it is refused; overrides on
+# it are rejected). voyage_accepted freezes every chapter, stops all
+# generation, and promotes the manuscript as final (the completion email
+# fires with the chapters present). Re-opening = removing the chapter from
+# accepted_chapters — then run fresh or restart from the arc step so the
+# resume doesn't skip the done steps.
 pipeline: grain_run

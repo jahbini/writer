@@ -369,7 +369,15 @@ fillArc = (arc, library, situations, dims = null, climate = null) ->
   prevChapter = null
   for chapterKey in chapterKeys
     chapter = arc.chapters[chapterKey]
-    {spread, directive, steer} = fillChapter(chapter, prevChapter, library, situationIndex, dims, climate, voyageWant, voyageCriterion)
+    # Per-chapter authored overrides (nov_16 Phase A): a chapter-level want /
+    # success_criterion (set via writer/override/<voyage>.yaml chapter_overrides,
+    # carried on the arc record by novel_arc_generator) wins over the voyage-level
+    # spine value. Absent → voyage-level → situation-derived, exactly as before.
+    chapterWant      = String(chapter.want ? '').trim()
+    chapterCriterion = String(chapter.success_criterion ? '').trim()
+    effWant      = if chapterWant.length then chapterWant else voyageWant
+    effCriterion = if chapterCriterion.length then chapterCriterion else voyageCriterion
+    {spread, directive, steer} = fillChapter(chapter, prevChapter, library, situationIndex, dims, climate, effWant, effCriterion)
     # Episode mode: the beat-led directive replaces the classic spread prose.
     # The spread is still computed above so the audit has success/tip to grade.
     directive = buildEpisodeDirective(chapter, arc, library, situationIndex) if episode
@@ -384,6 +392,47 @@ fillArc = (arc, library, situations, dims = null, climate = null) ->
     filledArc: Object.assign({}, arc, {chapters: filledChapters})
     directives: directives
   }
+
+# ─── Phase D: freeze accepted chapters' directives (nov_16) ────────
+# An accepted chapter's directive and spread are carried VERBATIM from the
+# prior run's out/ artifacts — not rebuilt. This matters beyond determinism:
+# a rebuilt directive would shift when a NEIGHBOR chapter is re-steered (the
+# `leaving` flank reads the previous chapter's situation). Frozen = frozen.
+# Prior artifact missing → the fresh build stands, loudly.
+
+# "ch_0003", bare "3", array, or comma/space list → canonical chapter keys.
+parseChapterList = (raw) ->
+  keys = []
+  add = (x) ->
+    s = String(x ? '').trim()
+    return unless s.length
+    keys.push(if /^\d+$/.test(s) then "ch_#{s.padStart(4, '0')}" else s)
+  if Array.isArray(raw) then add(x) for x in raw
+  else add(x) for x in String(raw ? '').split(/[\s,]+/)
+  keys
+
+freezeDirectives = (filledArc, directives, priorFilled, priorDirectives, acceptedKeys, voyageAccepted) ->
+  effective = if voyageAccepted then Object.keys(filledArc?.chapters ? {}) else (acceptedKeys ? [])
+  return {filledArc, directives} unless effective.length
+  priorDirByKey = {}
+  priorDirByKey[d.chapter_key] = d for d in (priorDirectives ? []) when d?.chapter_key
+  frozenCount = 0
+  for key in effective
+    continue unless filledArc.chapters[key]?
+    pf = priorFilled?.chapters?[key]
+    pd = priorDirByKey[key]
+    unless pf? and pd?
+      console.error "[celarien_directive_ite] #{key} is accepted but prior filled-arc/directive artifacts are missing — the fresh build stands"
+      continue
+    frozen = JSON.parse JSON.stringify(pf)
+    frozen.accepted = true
+    filledArc.chapters[key] = frozen
+    for d, i in directives when d.chapter_key is key
+      directives[i] = JSON.parse JSON.stringify(pd)
+      break
+    frozenCount += 1
+  console.log "[celarien_directive_ite] #{frozenCount} accepted chapter(s) carried frozen from the prior run" if frozenCount
+  {filledArc, directives}
 
 # ─── The step ──────────────────────────────────────────────────────
 
@@ -404,6 +453,17 @@ fillArc = (arc, library, situations, dims = null, climate = null) ->
     climate    = (L.theLowdown('data/iching_casting.yaml')?.value)?.weather_reading?.energy_climate ? null
 
     {filledArc, directives} = fillArc(arc, library, situations, dims, climate)
+
+    # Acceptance (nov_16 Phase D): carry frozen chapters' spread + directive
+    # verbatim from the prior run's artifacts.
+    acceptedKeys   = parseChapterList L.param('accepted_chapters', null)
+    voyageAccepted = L.param('voyage_accepted', false) is true
+    if acceptedKeys.length or voyageAccepted
+      priorFilled     = try L.theLowdown('out/celarien_filled_arc.yaml')?.value catch then null
+      priorDirectives = try L.theLowdown('out/celarien_directives.jsonl')?.value catch then null
+      priorDirectives = null unless Array.isArray(priorDirectives)
+      {filledArc, directives} = freezeDirectives(filledArc, directives, priorFilled, priorDirectives, acceptedKeys, voyageAccepted)
+
     steered = (directives.filter (d) -> d.steer?).length
     console.log "[celarien_directive_ite] #{steered}/#{directives.length} directives carry LEPA steer"
 
@@ -420,6 +480,7 @@ fillArc = (arc, library, situations, dims = null, climate = null) ->
 # See novel_arc_generator.coffee: don't reassign module.exports — the
 # runner reads @step from the current module.exports.
 exports.fillArc             = fillArc
+exports.freezeDirectives    = freezeDirectives
 exports.fillChapter         = fillChapter
 exports.renderPoolPicks     = renderPoolPicks
 exports.buildSituationIndex = buildSituationIndex

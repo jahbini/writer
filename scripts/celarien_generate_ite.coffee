@@ -17,6 +17,13 @@
     adapter_dir          — optional LoRA
     temperature          — default 0.85 (novelistic)
     top_p                — default 0.9
+    repetition_penalty   — default 1.0 (off). HF-style multiplicative penalty
+                           over the last repetition_context_size tokens;
+                           1.15-1.3 breaks "He said nothing" and 4-token loops.
+    repetition_context_size — default 128 tokens.
+    presence_penalty     — default 0 (off). Constant logit subtract on every
+                           token already emitted this chapter. Mild values
+                           only (<= 0.6): it penalises function words too.
     max_tokens           — default 1500 per chapter
     max_chapters         — default 3 (bounded first run; crank up in
                            the pipe override once you know the cost)
@@ -26,6 +33,18 @@
   Gate: use_celarien_arc (same as the rest of the celarien pipeline).
   Off = no-op.
 ###
+
+# "ch_0003", bare "3", array, or comma/space list → canonical chapter keys
+# (nov_16 Phase D acceptance; same shape regen_chapters already accepts).
+parseChapterList = (raw) ->
+  keys = []
+  add = (x) ->
+    s = String(x ? '').trim()
+    return unless s.length
+    keys.push(if /^\d+$/.test(s) then "ch_#{s.padStart(4, '0')}" else s)
+  if Array.isArray(raw) then add(x) for x in raw
+  else add(x) for x in String(raw ? '').split(/[\s,]+/)
+  keys
 
 stripText = (rawText, seed = null) ->
   s = String(rawText ? '')
@@ -100,6 +119,70 @@ callWithThinkRescue = (L, llmArgs) ->
     if directives.length is 0
       console.error "[celarien_generate_ite] ⚠️  0 directives parsed from celarien_directives_jsonl — NOTHING to generate. Check the directives artifact is valid JSONL. Emitting an empty actuals map."
 
+    # ── Acceptance (nov_16 Phase D) ─────────────────────────────────
+    # voyage_accepted: the voyage is final — EVERY chapter frozen, no
+    # generation at all (supersedes the review gate), continuous loop
+    # parked. Per-chapter acceptance is handled in the loop below.
+    acceptedKeys   = parseChapterList L.param('accepted_chapters', null)
+    voyageAccepted = L.param('voyage_accepted', false) is true
+    acceptedSet    = new Set(acceptedKeys)
+    if voyageAccepted
+      existing = {}
+      try
+        prev = L.theLowdown('out/celarien_chapter_actuals.yaml')?.value
+        existing = prev if prev? and typeof prev is 'object' and not Array.isArray(prev)
+      catch _err
+        existing = {}
+      generatedCount = (k for own k, t of existing when t? and String(t).trim().length).length
+      console.log "[celarien_generate_ite] ✅ VOYAGE ACCEPTED — all #{directives.length} chapter(s) frozen (#{generatedCount} generated); no generation. Re-open by removing voyage_accepted from override/<voyage>.yaml."
+      L.saveThis 'out/celarien_review.yaml',
+        status:     'voyage_accepted'
+        directives: directives.length
+        generated:  generatedCount
+        at:         new Date().toISOString()
+      try L.saveThis 'ui/loop_complete', true catch then null
+      L.make 'celarien_chapter_actuals_json', existing
+      L.done()
+      return
+
+    # ── Review gate (nov_16 Phase C): stop BEFORE any LLM call ──────
+    # run.review_gate: true (writer/override/<voyage>.yaml) holds generation
+    # while the human reviews out/celarien_arc.yaml, celarien_filled_arc.yaml
+    # and celarien_directives.jsonl (all on disk — the draw and directive
+    # steps already ran) and edits chapter_overrides. novel_arc_generator has
+    # armed restart_here on itself, so every re-run re-draws from the edited
+    # overrides and lands back at this gate. Flip review_gate off (Phase D:
+    # accept) to release generation. Existing actuals pass through untouched;
+    # ui/loop_complete stops the continuous loop from spinning on the gate.
+    if L.param('review_gate', false) is true
+      existing = {}
+      try
+        prev = L.theLowdown('out/celarien_chapter_actuals.yaml')?.value
+        existing = prev if prev? and typeof prev is 'object' and not Array.isArray(prev)
+      catch _err
+        existing = {}
+      generatedCount = (k for own k, t of existing when t? and String(t).trim().length).length
+      console.log "[celarien_generate_ite] ⏸ REVIEW GATE — generation held before any LLM call (#{directives.length} directive(s) staged, #{generatedCount} chapter(s) already generated). Review out/celarien_{arc,filled_arc}.yaml + celarien_directives.jsonl, edit chapter_overrides in override/<voyage>.yaml, re-run; set review_gate: false to generate."
+      L.saveThis 'out/celarien_review.yaml',
+        status:         'awaiting_review'
+        stopped_before: 'celarien_generate_ite'
+        directives:     directives.length
+        generated:      generatedCount
+        at:             new Date().toISOString()
+      try L.saveThis 'ui/loop_complete', true catch then null
+      L.make 'celarien_chapter_actuals_json', existing
+      L.done()
+      return
+
+    # Gate off: if a prior gated run left an awaiting_review marker, flip it
+    # so out/celarien_review.yaml never lies about a released run.
+    try
+      rv = L.theLowdown('out/celarien_review.yaml')?.value
+      if rv? and rv.status is 'awaiting_review'
+        L.saveThis 'out/celarien_review.yaml', Object.assign({}, rv, {status: 'released', released_at: new Date().toISOString()})
+    catch _err
+      null
+
     modelDir = L.param 'quantized_model_dir', L.param('model_dir', null)
     throw new Error "[celarien_generate_ite] quantized_model_dir required" unless modelDir?
     adapter    = L.param 'adapter_dir', null
@@ -109,6 +192,9 @@ callWithThinkRescue = (L, llmArgs) ->
     adapterFinalOnly = L.param('adapter_final_only', false) is true
     temp       = Number L.param('temperature', 0.85)
     topP       = Number L.param('top_p', 0.9)
+    repPen     = Number L.param('repetition_penalty', 1.0)
+    repCtx     = Number L.param('repetition_context_size', 128)
+    presPen    = Number L.param('presence_penalty', 0)
     maxTok     = Number L.param('max_tokens', 1500)
     # Incremental generation (the writer pipe completes the book one bounded
     # MLX generation at a time, never 24-in-one-process):
@@ -152,15 +238,32 @@ callWithThinkRescue = (L, llmArgs) ->
     if Array.isArray(regenParam) then addRegen(x) for x in regenParam
     else addRegen(x) for x in String(regenParam).split(/[\s,]+/)
     for k in regenKeys when actuals[k]?
+      # Acceptance (nov_16 Phase D): a frozen chapter's text is kept even
+      # against an explicit rewrite request — re-opening is a human edit.
+      if acceptedSet.has(k)
+        console.error "[celarien_generate_ite] regen REFUSED for #{k} — chapter is ACCEPTED (frozen). Remove it from run.accepted_chapters to re-open."
+        continue
       delete actuals[k]
       console.log "[celarien_generate_ite] regen requested: cleared #{k} for rewrite"
 
+    # Accepted-but-ungenerated chapters are frozen AS-IS — excluded from the
+    # generation goal so the arc can still complete (and park the loop)
+    # without ever generating them.
+    frozenPending = (d for d in directives when acceptedSet.has(d.chapter_key) and not isDone(actuals[d.chapter_key])).length
+    if frozenPending
+      totalGoal = Math.max 0, totalGoal - frozenPending
+      console.log "[celarien_generate_ite] #{frozenPending} accepted-but-ungenerated chapter(s) frozen as-is — excluded from the generation goal"
+
     useSteer = L.param('use_lepa_steer', false) is true
+    console.log "[celarien_generate_ite] sampling: temperature=#{temp} top_p=#{topP} repetition_penalty=#{repPen} (ctx #{repCtx}) presence_penalty=#{presPen} max_tokens=#{maxTok}"
     madeThisRun = 0
     for d in directives
       break if madeThisRun >= perRun                 # one bounded run's worth
       break if doneKeys().length >= totalGoal        # whole arc (or cap) done
       continue if isDone(actuals[d.chapter_key])     # already generated — skip
+      if acceptedSet.has(d.chapter_key)              # accepted + ungenerated:
+        console.log "[celarien_generate_ite] #{d.chapter_key} is ACCEPTED (frozen) — skipping generation"
+        continue
       # Gated LEPA steer: a CLOSED <think> seed at the assistant turn head
       # (the beat-level lever). Default off → byte-identical to the pre-LEPA
       # baseline. Closed (not open) so a NON-thinking instruct model can't
@@ -177,6 +280,9 @@ callWithThinkRescue = (L, llmArgs) ->
         maxTokens:   maxTok
         temperature: temp
         topP:        topP
+        repetition_penalty:      repPen
+        repetition_context_size: repCtx
+        presence_penalty:        presPen
         raw:         true
       # adapter_final_only → only the reception beat (or the last chapter if a
       # non-episode run) gets the adapter; otherwise every chapter does.

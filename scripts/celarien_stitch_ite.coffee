@@ -127,7 +127,11 @@ buildManuscript = (arc, actuals, opts = {}) ->
     # otherwise the recipient is blank and meta/mail no-ops (so an incremental /
     # continuous run emails once at the end, not once per chapter).
     emailTo = String(L.param('email_to', '')).trim()
-    complete = total > 0 and present >= total
+    # Acceptance (nov_16 Phase D): whole-voyage accept promotes AS-IS — the
+    # manuscript is final with whatever chapters are present, so the
+    # completion email fires even below chapter_count.
+    voyageAccepted = L.param('voyage_accepted', false) is true
+    complete = (total > 0 and present >= total) or voyageAccepted
     recipient = if emailTo.length and complete then emailTo else ''
 
     # Provenance header, prepended to the emailed body so every voyage email
@@ -141,6 +145,7 @@ buildManuscript = (arc, actuals, opts = {}) ->
       "seed:        #{seed}"
       "generated:   #{new Date().toISOString()}"
     ]
+    provLines.push "accepted:    whole voyage (#{present}/#{total} chapters present at accept)" if voyageAccepted
     provBlock = provLines.join('\n')
     emailBody = "#{provBlock}\n\n————————————————————\n\n#{md}"
 

@@ -2,4 +2,6 @@
 # config/siwa_road.yaml. Model paths are pipe-level (writer pipe's own
 # override.yaml), not here. Per-voyage tuning example:
 #   celarien_generate_ite: {max_chapters: 24, use_lepa_steer: true}
+# Per-chapter steering (nov_16): novel_arc_generator.chapter_overrides —
+# worked example + field list in override/grain_run.yaml.
 pipeline: siwa_road

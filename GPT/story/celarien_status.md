@@ -5,6 +5,579 @@ silent fixes to data files or recipes. Each phase reports and stops.
 
 ---
 
+## 2026-12-02 — grain_run COMPLETE 24/24 on the 4B pipe (first steering-era full voyage)
+
+jahbini released generation ("start up the voyage story generation"). The
+voyage MOVED pipes: the llama-8B pipe's weights are GONE from the bigbig
+volume (`models/meta-llama/` is empty), so the walk ran on
+`hf__qwen__qwen3-4b-instruct-2507` (model present; draw is
+seed-deterministic, nothing lost). Writer node sticky pipe switched there.
+
+- Fresh run, no overrides, `review_gate` off; continuous loop walked the
+  arc ONE chapter per fire: 02:16→03:20Z, ~64 min for 24 chapters
+  (~2.5 min/cycle incl. 3 judge calls).
+- Audit: 24/24 judged, **0 regen triggers**. Manuscript: 151,002 chars →
+  `out/celarien_manuscript.md`; completion email fired to
+  jahbini@celarien.com (provenance: Qwen/Qwen3-4B-Instruct-2507).
+- This pipe's PRIOR complete grain_run (2026-11-05, same seed 3600085183,
+  pre-steering era) is preserved for side-by-side reading at
+  `out/archive_celarien_20261105_seed3600085183_complete24/`.
+- Also this morning: laptop→mini sync verified by checksum (statechart
+  panel set + all nov_16 voyage files identical); both mini nodes
+  recycled; the fixed `/api/launch_recipe` carried the launch end-to-end.
+- Gotcha confirmed in the wild: a pipe with old step state no-ops a
+  resumed launch (7 ms "done"); the continuous loop's `fresh: true`
+  re-fire is what actually started the walk.
+- OPEN: the llama pipe's parked gated voyage is moot (no weights) —
+  decide: re-download Llama-3.1-8B or retire that pipe's voyage state.
+
+---
+
+## 2026-11-17 — FIRST LIVE GATED VOYAGE on the mini (grain_run, parked at review)
+
+The first REAL review-gated voyage run, on the production writer node
+(mini :8100, sticky pipe `hf__meta-llama__llama-3-1-8b-instruct`), routed
+through the puppeteer per the routing rule. Result: run `done` at
+06:20:32Z in ~1s, ZERO LLM calls, parked at the gate:
+
+- `out/celarien_arc.yaml` — 24 chapters, seed 3600085183 (the verified
+  grain_run seed), effective arc on disk
+- `out/celarien_directives.jsonl` — 24 directives staged
+- `out/celarien_review.yaml` — `status: awaiting_review`,
+  `stopped_before: celarien_generate_ite`
+- `state/step-novel_arc_generator.json` — `restart_here: true` ARMED
+- actuals `{}`; audit emitted 24 unaudited skeletons without a judge call
+
+**The review loop from here (human):** edit the PIPE's
+`override/grain_run.yaml` (`novel_arc_generator.chapter_overrides` — note:
+for a sticky-piped node the override layer is the PIPE dir's
+`override/<voyage>.yaml`, not `~/writer/override/`; resolveOverrideLayers
+is CWD-only) and re-run grain_run from the writer pipe page (:8100 Run,
+resume) — restart_here re-draws from the edits and parks at the gate
+again. Release: set `review_gate: false` (or accept per Phase D). The
+pipe's human state was `pause` (since 2026-08-30) before this session;
+flipped to `continue` only to trigger the queue-daemon revive, then
+RESTORED to `pause` so the resident queue daemon doesn't re-fire the
+voyage on its timeout cadence.
+
+### Fixed en route (all synced to the mini)
+
+1. **Stale death record:** the pipe carried a `pipeline.json` from
+   2026-09-20 (`reembed_chunks_clean`, a step deleted in the RAG purge) —
+   every launch exited at startup per the §6 protocol. Deleted (the
+   documented recovery primitive).
+2. **Missing data symlink:** the pipe's `data/` lacked
+   `celarien_story_library.yaml` (the other three celarien links existed
+   since Aug 31). Added per the standard pipe-data symlink convention.
+3. **`/api/launch_recipe` broken since the 2026-10-30 cutover:** it
+   spawned the deleted `pipeline_runner.coffee` ("File not found" on
+   dispatch). Per the routing rule ("ADD the capability"), fixed
+   fused-native: `pipeline/meta/ui.coffee` now exposes `ctx.launch`
+   (lazy `M.ui.onLaunch`) to project plugins, and
+   `puppeteer/ui/project.coffee handleLaunchRecipe` routes the queue
+   through it (`pipeline: run_queue`, `fresh: true`, queue via
+   `ui_values` dotted keys; optional `max_wait_seconds` per launch; the
+   launcher's own already-active guard replaces the retired pgrep/force
+   probe). Compiles both machines. NOTE: the running puppeteer node
+   still serves the OLD route until its next reload — which cannot
+   happen while its resident run_queue daemon run is alive (see finding
+   2); activates on the next natural node recycle.
+
+### Findings for the octopus/puppet work (reported, NOT fixed here)
+
+1. **Lifecycle-fact gap:** `queue_run_ite` Phase B waits on
+   `pipe/<slug>/last_termination`, which only `PuppetSupervisor.attachLifecycle`
+   writes (puppet-supervised runners). An in-process run on the resident
+   fused writer node never emits it, so every dispatch — including a
+   1-second gated draw that finished `done` — burns the full
+   `max_wait_seconds` (default 1800s) before classifying `timed_out`.
+   The dispatch itself works; only the completion-watch authority is
+   blind to resident-node runs.
+2. **Resident daemon vs. launcher:** `run_queue`'s daemon mode keeps the
+   puppeteer's run alive forever (idle 60s ticks), so `onLaunch` — and
+   therefore the fixed `/api/launch_recipe` — answers "a run is already
+   active" while it sits. New work reaches the daemon via pipe-state
+   flips (`timed_out` entry + state→`continue` = revive), which is how
+   this run was ultimately dispatched. By design, but worth stating:
+   launch_recipe only works on an idle node.
+3. `classifyFailure`'s helper LLM is dead on the mini: `createSession:
+   modelDir /Volumes/bigbig 1/models/Qwen/Qwen3-4B-Instruct-2507-mlx4
+   missing`. Classification degrades to `category: unknown`.
+
+---
+
+## 2026-11-17 — nov_16 Phase E: checks (DELIVERED — all five nov_16 phases complete)
+
+Work order: `~/claude_zone/nov_16/voyage.md` Phase E. This closes the
+nov_16 work order: Phases A–E all delivered, each verified in its own
+entry below.
+
+### The celarien test suite — relocated writer-side and extended
+
+`writer/scripts/celarien_test.coffee` is the live suite again (33 tests,
+0 failures, laptop AND mini). The stranded puppeteer copy
+(`puppeteer/scripts/celarien_test.coffee`) was broken at require time
+since the 2026-11-03 draw-script move — RETIRED on both machines
+(working-tree deletion, git-reversible; same precedent as the 2026-11-04
+dead-recipe cleanup; index untouched, jahbini owns commits).
+
+Contents: the original Phase 4 tests, repointed and HOME-independent
+(determinism ×2, transformation ×2 incl. the 2624-flip sweep, directive
+leak, gate-guard scan now covering all FIVE steps incl. generate+stitch) —
+plus the Phase E additions:
+
+- **(e)** no-override regression: absent / null / `{}` overrides
+  byte-identical, zero provenance/rejection keys on a clean arc;
+  **(e2)** the three verified voyage seeds pinned (grain_run 3600085183,
+  tainaron 4122582555, siwa_road 2337430182) through runner-equivalent
+  recipe resolution — a failure here means someone re-rolled a seed, which
+  is exactly what the test should surface.
+- **(f)** single-chapter override isolation (records AND directives).
+- **(g, g2, g3)** cascade: situation → derived/weather/captain_axis with
+  lines kept; moving_lines → weather untouched; class → re-draw from the
+  new family with explicit-situation survival.
+- **(h…h8)** every rejection class — overridable_field, chapter_exists,
+  class_defined, situation_exists, situation_in_family,
+  moving_lines_mechanics (dup/count/range), moving_lines_order (never
+  silently sorted) — plus record completeness (file+key source quoted,
+  allowed = literal family array), sibling independence, and
+  rejected-changes-nothing.
+- **(i, i2)** force: hard rule refuses with `force_attempted`; soft rule
+  (suite-local severity patch — no shipped rule is soft) waives with the
+  value kept AS GIVEN and `force`/`waived` shown in provenance.
+- **(j…j3)** leak scan on override text: dirty want/criterion rejected;
+  clean text accepted AND the full directive set still passes the
+  forbidden-token scan; natural-prose false-positive check.
+- **(k…k4)** acceptance: frozen verbatim from the prior arc with held
+  overrides rejected; no-prior → rejection with the fresh draw standing;
+  frozen directive survives a re-steered neighbor (the `leaving` flank —
+  the test first proves the neighbor change WOULD have shifted the
+  directive, so it cannot pass vacuously); voyage_accepted freezes all.
+
+### The validation harness — extended in place
+
+`nov_4/scratch/validate_voyage_recipe.coffee` now applies the resolved
+`chapter_overrides` (so an override edit is vetted against the EFFECTIVE
+arc, no pipe run needed) and prints: review_gate / voyage_accepted /
+accepted-chapter state, the override list, per-chapter provenance
+(`field:source+force`), and every rejection with rule, severity, quoted
+file→key source, and the allowed set. Demonstrated against tainaron with
+a throwaway override block (situation 999 → the full rejection printout;
+steered want → provenance line); the override file was restored
+byte-exact. `~/claude_zone/VOYAGE_RECIPES.md` updated to point at both
+the extended harness and the suite.
+
+### Verified seeds, before and after (the Phase E requirement)
+
+Full `{arc, filledArc, directives}` dumps for grain_run / tainaron /
+siwa_road: BYTE-IDENTICAL to the Phase A pre-change baselines — across
+the ENTIRE nov_16 delivery (A through E), a no-override, no-acceptance,
+gate-off run is unchanged to the byte. **No change to report.** The
+dev-probe suites also re-ran green (Phase A 25/25, Phase B 38/38), and
+the relocated suite passes 33/33 on laptop and mini.
+
+### Loose ends left deliberately
+
+- Baseline dumps + dev probes live in `~/claude_zone/test/`
+  (`voyage_override_probe.coffee`, `phasec_run_probe.coffee`,
+  `nov17_baseline/`); the scratch pipe `writer/test/phasec_pipe` remains
+  as live-run evidence. All session-local, delete freely.
+- Open items flagged in the D entry stand: resume-after-accept needs a
+  fresh/restarted launch to re-open, and episode-mode directives ignore
+  per-chapter want (no live voyage affected).
+
+---
+
+## 2026-11-17 — nov_16 Phase D: accept — per-chapter freeze + whole-voyage promotion (DELIVERED, stops for review)
+
+Work order: `~/claude_zone/nov_16/voyage.md` Phase D + Defaults #3. Files
+changed: `novel_arc_generator.coffee`, `celarien_directive_ite.coffee`,
+`celarien_generate_ite.coffee`, `celarien_stitch_ite.coffee` (+ acceptance
+docs in `override/grain_run.yaml`). Synced to the mini + compile-checked
+there. Phase E not started.
+
+### Where acceptance is recorded (my call, as directed: reported here)
+
+In the OVERRIDE FILE — the human's one edit surface, and acceptance is an
+INPUT, which the portfolio ruling keeps out of `out/` (generated-only):
+
+    run:
+      accepted_chapters: [ch_0003, 7]   # per-chapter (bare numbers ok)
+      voyage_accepted: true             # whole-voyage accept
+
+Under `run:` so all four steps read one flag via the global params layer
+(same plumbing as review_gate). Re-opening = removing a chapter from
+`accepted_chapters` — an explicit human edit, nothing implicit.
+
+### Freeze semantics (an accepted chapter is kept VERBATIM)
+
+- **Arc record** — `novel_arc_generator` carries the accepted chapter's
+  record verbatim from the prior `out/celarien_arc.yaml` (marked
+  `accepted: true`; prior per-run `rejections` stripped). The freeze keeps
+  the EFFECTIVE state — prior steering included. `chapter_overrides`
+  targeting an accepted chapter are HELD before the draw and rejected with
+  the new hard rule `chapter_accepted` (source: override/<voyage>.yaml →
+  run.accepted_chapters). No prior record on disk → loud rejection record,
+  the fresh draw stands.
+- **Directive + spread** — `celarien_directive_ite` carries the prior
+  `out/celarien_directives.jsonl` entry + filled-arc chapter verbatim. This
+  matters beyond determinism: a rebuilt directive would shift when a
+  NEIGHBOR is re-steered (the `leaving` flank reads the previous chapter's
+  situation). Verified: ch_0002 re-steered, accepted ch_0003's directive
+  hash unchanged.
+- **Generated text** — kept by the existing resume; `regen_chapters` naming
+  an accepted chapter is REFUSED loudly (text stays). An accepted-but-
+  ungenerated chapter is frozen AS-IS: skipped by generation and excluded
+  from the completion goal (so the loop can still park at done).
+- **Audit** — already incremental; accepted chapters' verdicts are reused.
+  (Audit verdicts are not themselves frozen content — judging never alters
+  text or directive.)
+- **voyage_accepted** — freezes ALL chapters (all overrides held/rejected),
+  stops generation entirely (supersedes the review gate; marker
+  `out/celarien_review.yaml: voyage_accepted`), parks the continuous loop,
+  stops re-arming restart_here (nothing left to steer), and PROMOTES per
+  the portfolio convention: the stitched `out/celarien_manuscript.md` is
+  final as-is and the completion email fires with the chapters present
+  (stitch `complete = present>=total OR voyage_accepted`; provenance line
+  "accepted: whole voyage (N/M chapters present at accept)").
+
+### Verification — LIVE on the real runner (scratch pipe, model-less)
+
+- **D1 (per-chapter):** ch_0003 accepted; ch_0002 steered (situation 10
+  applied); a NEW ch_0003 override held + rejected under `chapter_accepted`;
+  frozen ch_0003 kept the prior run's override-B want + `accepted: true`;
+  its directive hash BYTE-IDENTICAL to the prior run despite its `leaving`
+  neighbor changing; seeded chapter text untouched.
+- **D2 (whole voyage):** all 24 chapters frozen (lingering override held +
+  rejected); marker `voyage_accepted`; restart_here NOT re-armed even with
+  review_gate still true; full run ends `done` with ZERO LLM calls (audit
+  reused the chapter's verdict; stitch promoted; email blanked in scratch).
+- **D3 (released + freeze interplay):** regen REFUSED for accepted
+  ch_0003 (text kept); accepted-ungenerated ch_0005 "frozen as-is —
+  excluded from the generation goal"; generation then proceeded for
+  unaccepted chapters (failing only on the scratch pipe's missing model —
+  the release proof, as in Phase C).
+- **D4 (re-open):** ch_0003 removed from accepted_chapters → its override
+  applies again (no accepted marker); ch_0005 stayed frozen.
+- **Regression:** three verified seeds BYTE-IDENTICAL (no acceptance set);
+  Phase A (25/25) + Phase B (38/38) suites green; laptop + mini compile.
+
+### Notes / flags
+
+1. **Resume after accept:** a voyage-accepted run leaves every step `done`
+   and (deliberately) does not arm restart_here — so a plain resume launch
+   is a no-op. Re-opening therefore needs a FRESH run (or a step restart
+   from the arc). Documented in the override file header. If Geemo wants
+   re-opening to self-arm (arc step arms restart whenever the accepted set
+   SHRANK since the prior arc), say so — small addition.
+2. **Scratch-pipe discovery (pre-existing, not Phase D):** in a model-less
+   pipe the AUDIT step fails at `createSession` the first time real chapter
+   text exists (the judge call). Harmless in production (pipes have
+   models); surfaced here because the probe seeds text. Noted for Phase E
+   harness design.
+3. **Promotion repeat:** as with the existing complete-arc behavior, a
+   manual re-run of an accepted voyage re-fires the completion email
+   (continuous mode parks, so in practice it sends once). Pre-existing
+   semantics, unchanged.
+
+### Next
+
+Phase E (extend the validation harness + celarien test file with the
+no-override regression, isolation, cascade, rejection classes, force, leak
+scan; run the verified seeds before/after) awaits review of Phase D.
+
+---
+
+## 2026-11-17 — nov_16 Phase C: review gate + restart-from-arc (DELIVERED, stops for review)
+
+Work order: `~/claude_zone/nov_16/voyage.md` Phase C. Files changed:
+`writer/scripts/novel_arc_generator.coffee`, `writer/scripts/celarien_generate_ite.coffee`
+(+ gate docs in `writer/override/grain_run.yaml`). Synced to the mini +
+compile-checked there. Phases D–E not started.
+
+### Mechanism chosen (after reading pipe_ui_runner §6 + the finish() path)
+
+NO workaround was needed — the runner's native protocol covers the required
+behavior exactly:
+
+- **The stop.** `run: {review_gate: true}` in `writer/override/<voyage>.yaml`
+  (global via `experiment.run` → `params/_global.yaml`, so both steps read
+  one flag). `celarien_generate_ite` returns BEFORE any LLM call: existing
+  actuals pass through untouched, `out/celarien_review.yaml` records
+  `awaiting_review` (+ directive/generated counts), and `ui/loop_complete`
+  is set so the continuous loop halts at the gate instead of spinning. The
+  run ends `done` with the effective arc + directives on disk
+  (out/celarien_arc.yaml, celarien_filled_arc.yaml, celarien_directives.jsonl).
+- **The restart.** While gated, `novel_arc_generator` arms the runner's own
+  restart protocol on itself: it saves memo key `restart_here:<stepName>`,
+  which the runner's `finish()` consumes into `state/step-<name>.json`
+  (`done + restart_here: true`). The next resume-launch finds it, deletes
+  the arc step's AND all downstream state (the §6 sacred protocol), and
+  re-draws from the then-current override file — edited `chapter_overrides`
+  included. "At most one step carries restart_here" is honored: only the
+  arc step ever arms, verified on disk.
+- **The release.** Flip `review_gate: false` (Phase D's accept will do this
+  properly) → next launch re-draws once more (same overrides ⇒ byte-identical
+  arc, deterministic) and generation proceeds;
+  `out/celarien_review.yaml.status` flips to `released` so the file never
+  lies about a running generation.
+- Gate off (the default) → no memo key, no marker file, no behavior change —
+  the regression gate holds trivially.
+
+### The human loop (target flow, as now wired)
+
+1. Set `review_gate: true` in `override/<voyage>.yaml`, run the voyage.
+2. Run ends at the gate; read `out/celarien_arc.yaml` (provenance +
+   rejections inline) and the directives.
+3. Edit `chapter_overrides`, re-run (plain resume). restart_here re-draws
+   the arc from the edits, downstream state cleared, gate stops it again.
+   Repeat.
+4. Set `review_gate: false`, re-run → generation starts. (Phase D replaces
+   this manual flip with accept + per-chapter freezing.)
+
+### Verification — LIVE, on the real runner (not just the pure functions)
+
+Headless harness `~/claude_zone/test/phasec_run_probe.coffee` drives
+`runRecipe` exactly as `bootFusedNode` wires it (new Memo + meta loader)
+against a scratch pipe `writer/test/phasec_pipe` (symlinked data/, own
+override layer, NO model anywhere — a gated run must need none):
+
+- **Run 1 (gated):** finished `done`; ZERO LLM calls (no model exists, so
+  any call would have failed loudly); arc + filled arc + 24 directives on
+  disk; override A applied with provenance; actuals `{}`; audit emitted 24
+  unaudited skeletons without invoking the judge; stitch no-oped; state
+  file shows `restart_here: true` on novel_arc_generator only;
+  `celarien_review.yaml: awaiting_review`.
+- **Run 2 (edit + resume):** runner logged `restart_here detected at
+  startup: novel_arc_generator`, deleted arc + all 4 downstream state
+  files; re-drawn arc carries override B (A gone) and the new ch_0007
+  moving_lines override with cascade (`derived` recomputed) + provenance;
+  gate stopped it again; restart re-armed.
+- **Run 3 (released):** restart honored once more, review marker flipped to
+  `released` (with `released_at`), and generation PROCEEDED past the gate
+  into a real session attempt — failing only on the scratch pipe's missing
+  model (`createSession: modelDir …${run.quantized_dir} missing`), which is
+  the proof of release. The failure wrote `pipeline.json` and the next
+  launch correctly halted on it — standard runner behavior, untouched.
+- **Regression:** the three verified seeds remain BYTE-IDENTICAL (no
+  overrides, gate off); Phase A (25/25) and Phase B (38/38) suites re-run
+  green.
+
+### Notes / flags
+
+1. The gate lives INSIDE `celarien_generate_ite` before any LLM call —
+   matching the work order's target flow ("stops at a review gate before
+   any `celarien_generate_ite` LLM call"). A separate gate STEP was
+   considered and rejected: a halting step would either fail the run
+   (writes a `pipeline.json` death record the human must erase every
+   cycle) or require a new always-on step in the base recipe — a
+   structural change the fences discourage, for no added behavior.
+2. `audit` and `stitch` still run after the gated generate (no-ops without
+   text: the judge is never invoked, stitch is idempotent). The run
+   therefore ends `done`, which keeps resume/continuous semantics clean.
+3. In continuous mode the gate sets `ui/loop_complete`, so the loop parks
+   at the review point instead of re-firing no-op draw cycles.
+4. The scratch pipe `writer/test/phasec_pipe` (gitignored scratch) is left
+   in place as evidence; delete freely.
+
+### Next
+
+Phase D (accept: per-chapter freeze + whole-voyage accept with portfolio
+promotion) awaits review of Phase C.
+
+---
+
+## 2026-11-17 — nov_16 Phase B: override validation + rejection (DELIVERED, stops for review)
+
+Work order: `~/claude_zone/nov_16/voyage.md` Phase B. Builds on Phase A (below).
+One file changed: `writer/scripts/novel_arc_generator.coffee` (synced to the
+mini + compile-checked there). Phases C–E not started.
+
+### Behavior
+
+Every override field is **accepted as given or rejected with a stated
+reason — never silently adjusted.** Validation runs before apply, per field;
+a rejected field changes nothing (the generated value stays) and every other
+override in the file still applies, including siblings in the same chapter.
+
+A rejection is recorded in the effective arc — `chapters.<key>.rejections`
+(arc-level `rejections:` for unknown chapter keys) — AND printed in the run
+log. Each record carries: chapter, field, `value_tried`, the rule id, its
+severity, the rule's **source quoted as file → key**, the reason, and
+`allowed:` (what the rule would have accepted from here, e.g. the literal
+family array). Rejection messages are human-facing and may use planning
+vocabulary; they live only in the arc artifact + log — the directive builder
+never reads `rejections`, so they cannot enter a generator prompt.
+
+### The rules (registry `OVERRIDE_RULES`, exported) — ALL HARD per the nov_16 defaults
+
+| rule | source (file → key) | checks |
+|---|---|---|
+| `overridable_field` | novel_arc_generator.coffee → OVERRIDABLE_FIELDS | field name is one of the Phase A five |
+| `chapter_exists` | out/celarien_arc.yaml → chapters | override key names a real chapter |
+| `class_defined` | celarien_story_library.yaml → chapter_classes | class is library-defined |
+| `situation_exists` | iching_situations.yaml → situations[].id | id present in the 64-entry library |
+| `situation_in_family` | celarien_story_library.yaml → chapter_classes.`<class>`.internal.family | situation legal for the EFFECTIVE class (an accepted class override re-points the family check) |
+| `moving_lines_mechanics` | iching_casting.yaml → selection.moving_lines | count_min–count_max (3–5) distinct positions in 1..6 (without replacement) |
+| `moving_lines_order` | iching_casting.yaml → selection.moving_lines.order | written bottom_to_top; wrong order is REJECTED, never sorted |
+| `hygiene_no_internal_vocab` | iching_casting.yaml → voice_policy.forbidden_surface_terms | override want/criterion text (it IS rendered) is leak-scanned: forbidden_surface_terms + all 64 name_internal slugs + the celarien_test static identifiers (glyph_binary, lepa, anima/ethos/pathos/logos, crew_env, internal:, …). English words that merely coincide with spread position names are NOT forbidden, per the documented leak-test policy |
+| `contract_invariants` | celarien_story_library.yaml → chapter_contract.invariants | HARD, but concerns generated TEXT — enforced at the existing audit gate (`celarien_audit_ite` LLM judge; breach = regen trigger, violation_policy: regenerate). Not derivable from the Phase A override fields at arc time; listed so the inventory is complete. FLAG: if Geemo wants an arc-time check on override TEXT against the invariants, that is an LLM judgment, not a deterministic rule — say so and I'll propose a shape |
+
+### The force mechanism (built; waives nothing yet)
+
+Field form: `situation: {value: 21, force: true}` (plain scalar/array form
+unchanged). Soft rule + force → accepted **as given**, provenance shows
+`force: true` + `waived: [rule ids]`. Hard rule + force → still rejected,
+`force_attempted: true` recorded in the rejection. A force marker on an
+accepted field is always shown in provenance. No shipped rule is soft; the
+waive path is proven in the probe by a probe-local severity patch.
+
+### Candidate rules for later softening (from real rejections, Geemo's pick)
+
+1. **`moving_lines_order`** — prime candidate: purely presentational (every
+   consumer — bit-flip, captain axis — is order-independent).
+2. **`moving_lines_mechanics` (count floor)** — the casting doc itself
+   anticipates param-forced counts below 3 (`chaining.termination`: "zero
+   moving lines (param-forced)"), so 1–2 lines may be a legitimate authored
+   choice someday.
+3. **`situation_in_family`** — a human may deliberately want an
+   out-of-family hexagram for one chapter; the family is curation, not
+   mechanics.
+4. Never soften: `hygiene_no_internal_vocab` (the hygiene law is absolute),
+   `contract_invariants` (hard regardless, per the work order), and the
+   structural rules (`chapter_exists`, `class_defined`, `situation_exists`,
+   `overridable_field` — forcing a reference to nonexistent data cannot work).
+
+### Verification
+
+- **Regression gate:** the three verified seeds (grain_run 3600085183,
+  tainaron 4122582555, siwa_road 2337430182) remain BYTE-IDENTICAL with no
+  overrides set (full arc + filledArc + directives dumps vs the Phase A
+  baselines).
+- **Phase B probe** (`~/claude_zone/test/voyage_override_probe.coffee`
+  mode `phaseb`): 38/38 PASS — every rejection class (bad situation id,
+  out-of-family, undefined class, each moving_lines mechanics violation,
+  wrong order, hygiene leak on want AND criterion, unknown field, unknown
+  chapter), record completeness (file+key source, allowed list = literal
+  family array), rejected-changes-nothing, sibling-override-still-applies,
+  mixed-file independence, force-on-hard (rejected + force_attempted),
+  force-on-soft (accepted as given, unsorted, force+waived shown),
+  valid-set-zero-rejections, force-shown-on-passing-field. Leak scan
+  false-positive check: "He kept moving, lines of rigging taut." passes.
+- **Phase A suite re-run:** 25/25 PASS after updating two probe picks that
+  had used arbitrary situation ids — Phase B now (correctly) rejects
+  out-of-family situations, so the probes pick family-legal ids.
+
+### Next
+
+Phase C (review gate before `celarien_generate_ite` + restart-from-arc)
+awaits review of Phase B.
+
+---
+
+## 2026-11-17 — nov_16 Phase A: per-chapter override layer in the arc step (DELIVERED, stops for review)
+
+Work order: `~/claude_zone/nov_16/voyage.md`. Phase A only; B–E not started.
+
+### What was built
+
+`novel_arc_generator` now reads a `chapter_overrides` param (default null) —
+set in `writer/override/<voyage>.yaml` under the `novel_arc_generator:` block,
+keyed by the arc's chapter keys:
+
+    novel_arc_generator:
+      chapter_overrides:
+        ch_0003:
+          class: pirates           # chapter class
+          situation: 21            # hexagram id (the record's internal.situation)
+          moving_lines: [2, 4, 6]  # the record's internal.moving_lines
+          want: >-                 # per-chapter want (RENDERED)
+            ...
+          success_criterion: >-    # per-chapter criterion (RENDERED + audited)
+            ...
+
+- **Applied after the draw; never feeds the PRNG.** Per-chapter sub-streams
+  were already seeded from baseSeed + chapter index only, so one chapter's
+  override leaves every other chapter byte-identical by construction.
+- **Cascade.** `situation` / `moving_lines` → re-derives `derived` (bit-flip),
+  `weather` (situation trigrams), `captain_axis` (situation + lines).
+  `class` → deterministic re-draw of the chapter under the new class (same
+  per-chapter streams: situation from the new family, aperture, disturbances
+  group). Explicit fields are applied LAST and never re-derived (an explicit
+  `situation` survives a `class` re-draw — verified).
+- **Provenance.** Every field an override touched gets
+  `provenance[field] = {source: 'override'|'cascade', generated: <original>}`
+  on the chapter record in the effective arc, so the unmodified draw is
+  recoverable field-by-field from `out/celarien_arc.yaml` itself — no sibling
+  artifact, no recipe change needed. A no-override run adds NO keys anywhere.
+- **Per-chapter want/criterion** ride on the chapter record;
+  `celarien_directive_ite.fillArc` prefers them over the voyage-level
+  `spine.want` / `contract.criterion` (absent → voyage-level → situation-
+  derived, exactly as before). The per-chapter criterion lands in
+  `spread.sword.success`, so `celarien_audit_ite` grades against it with no
+  audit-side change.
+
+Files: `writer/scripts/novel_arc_generator.coffee` (override apply + provenance,
+new exported `applyChapterOverrides`), `writer/scripts/celarien_directive_ite.coffee`
+(per-chapter want/criterion preference in fillArc), `writer/override/{grain_run,
+tainaron,siwa_road}.yaml` (commented worked example — grain_run carries the full
+field list). Synced to the mini + compile-checked there same session.
+
+### Verification
+
+- **Regression gate:** full `{arc, filledArc, directives}` dumps for the three
+  verified seeds — grain_run 3600085183, tainaron 4122582555, siwa_road
+  2337430182 — BYTE-IDENTICAL before/after the change (no overrides set).
+  nov_4 validate harness re-run: seed, class counts, want/criterion, leak scan
+  all unchanged (CLEAN).
+- **Scenario probe** `~/claude_zone/test/voyage_override_probe.coffee`
+  (baselines in `~/claude_zone/test/nov17_baseline/`): 25/25 PASS —
+  single-chapter isolation (arc + directives), want override rendering,
+  situation cascade (derived/weather re-derived; untouched moving_lines kept),
+  moving_lines cascade (weather correctly NOT re-derived — it depends only on
+  the situation's trigrams), class re-draw lands in the new family,
+  explicit-situation survives class re-draw, per-chapter criterion reaches
+  spread + directive, no-override arc carries zero provenance keys.
+
+### Decisions taken (flagging, not asking)
+
+1. **Flat field names** in the override block (`situation`, `moving_lines` at
+   the chapter level, not nested under `internal:`). "Exact names from the
+   record shape" was read as field names, not nesting — a human steering file
+   shouldn't have to reproduce the record's internal/top-level split. Trivial
+   to change if Geemo wants strict record-shape nesting.
+2. **moving_lines kept exactly as given** (not re-sorted bottom→top). Sorting
+   would be a silent adjustment; the record convention is sorted, so Phase B
+   can either reject unsorted input or declare order non-semantic. All
+   consumers (bit-flip, captain axis) are order-independent.
+3. **Provenance in-record** (per-field `generated:` copy) instead of a sibling
+   pristine-arc artifact — satisfies "unmodified draw recoverable" with no new
+   recipe artifact and keeps the no-override byte-identity trivial.
+4. Phase A failure behavior (Phase B will convert these to rejection records):
+   unknown chapter key → loud console.error, ignored; unknown field name →
+   loud console.error, that field ignored; situation id not in the library →
+   throw (same message shape generateChapter uses). Nothing is silently
+   adjusted.
+5. **Episode mode:** overrides apply there too (class re-draw preserves the
+   beat role). CAVEAT flagged: per-chapter `want` does NOT enter episode-mode
+   directive text — `buildEpisodeDirective` renders `spine.want` only. The
+   three live voyages are classic-mode, so nothing current is affected.
+
+### Divergence report (per the work-order fence)
+
+The fence says "the puppeteer has its own copy of novel_arc_generator.coffee."
+It no longer does — the puppeteer copies were retired 2026-11-03 (see that
+entry). What remains puppeteer-side: `celarien_test.coffee` is BROKEN at
+require time (`Cannot find module './novel_arc_generator'`) — pre-existing,
+not from this change. Phase E should relocate/repoint that suite writer-side.
+
+### Next
+
+Phase B (validation + rejection records, hard/soft + `force`, candidate-rule
+list) awaits review of Phase A.
+
+---
+
 ## 2026-11-04 — incremental/resumable chapter generation (jahbini directive)
 
 jahbini (final buyer of the text) clarified the intended architecture: the
@@ -850,3 +1423,67 @@ build.
 - Acts scaffold: four-goal-stones default, awaiting Geemo confirm.
 - Katabasis grammar addition to `dramatic_grammars.yaml` — Geemo's
   call, not done unilaterally.
+
+## 2026-12-04 — Pool deck-deal + library widening (directive-side repetition)
+
+**Why.** The grain_run voyage (seed 3600085183, 24 chapters, 4B instruct on
+the mini) read bland and repetitive. Half of that was sampling (see
+`voice_findings_2026-12-04_penalties.md`); the other half was the brief.
+Pools were seed-sized (soundings 2, bearings 2, disturbances 2 per class,
+characters 7, scenes 7) and `novel_arc_generator` sampled each chapter
+independently, so the arc drew `sounding_cargo_unease` and
+`bearing_over_profit` 14 times each and `passenger_watches_the_wake` /
+`captain_asks_the_first_question` (the two silence beats) 12 times between
+them. The prose echoed the brief: "the profit was fair" in 14 chapters,
+"said nothing" 21 times.
+
+**Change 1 — `dealFrom` in `scripts/novel_arc_generator.coffee`.** Every
+pool is dealt as a seeded deck across the voyage: chapter idx takes cards
+(idx-1)·n … of an endless deal, each lap is its own seeded shuffle keyed
+`baseSeed:deck:<pool>:<lap>`, and the lap seam is guarded so the first n
+cards of a lap avoid the last n of the previous one. Disturbances deal from
+a per-class deck (`disturbances:<class>`), mythic from its own. Still a
+pure function of (seed, pool, idx): chapter_count changes and overrides
+reshuffle nothing, so (f) isolation and the cascade contract hold. `pickN`
+stays for situations and lines.
+
+**Change 2 — `data/celarien_story_library.yaml` pools.** scenes 7→17,
+characters 7→26 (captain beats that haggle, sing, row, laugh, lose temper;
+Amazon, athlete, passenger and unnamed-crew beats), disturbances 6 per
+class (threshold gets its own group of 4; mythic 5), soundings 2→10,
+bearings 2→8. Every old slug and text kept verbatim. `data/` is gitignored
+(writer/.gitignore:44) — there is no git copy of the pre-change file, but
+nothing was removed from it.
+
+**Effect on the three verified seeds** (chapters 24, 7 draws per chapter):
+
+| seed | distinct slugs | max count | closest repeat |
+|---|---|---|---|
+| grain_run 3600085183 | 79 | 3 | 3 chapters |
+| tainaron 4122582555 | 83 | 3 | 2 chapters |
+| siwa_road 2337430182 | 80 | 3 | 2 chapters |
+
+(before: 28 distinct, max 14, adjacent repeats routine.)
+
+**Regression gate note.** This change deliberately alters `pool_draws`
+(and therefore directives) for every seed once; situations, moving lines,
+aperture, fortune, weather, captain_axis and casting are untouched. The
+byte-identical-dumps gate from the Phase A–E override work no longer
+holds against the nov17 baselines for pool fields; `celarien_test` (33)
+passes on laptop and mini, (c) leak scan included. Treat the next clean
+arc dumps as the new baselines.
+
+**Live pipe consequence.** The mini's 4B pipe has 24 generated chapters
+against the OLD directives and is not accepted. Its next grain_run launch
+re-draws arc + directives under the new pools; existing chapter text is
+kept by resume, so audit/stitch would run against directives the chapters
+never saw. Either `voyage_accepted: true` to freeze that voyage as-is, or
+start the next voyage fresh (new author_description, or reset).
+
+**Still open — the constant frame.** Every one of the 24 directives
+carries the same want ("feed the city … deny the land kings the proof"),
+the same persona, roster and success criterion. The 4B model restates
+them in nearly every chapter ("the strait crossed, not conceded"). Next
+lever: render the voyage constants once (system prompt or chapter 1) and
+give later chapters only what changed; and a short style clause against
+the "not with X, but with Y" cadence and the closing aphorism.
